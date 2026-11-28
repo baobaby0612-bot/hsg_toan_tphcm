@@ -1,0 +1,151 @@
+/* ============================================================================
+   HSG Toán 12 TP.HCM — Official Exam Paper & Vector PDF Print Styling
+   (Standard Vietnam Ministry / Ho Chi Minh City DoET Format)
+============================================================================ */
+
+.exam-paper {
+  font-family: 'Times New Roman', 'Tinos', 'DejaVu Serif', serif !important;
+  background-color: transparent !important;
+  color: #000000 !important;
+  line-height: 1.38;
+  font-size: 11.5pt;
+  box-sizing: border-box;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.exam-page-sheet {
+  font-family: 'Times New Roman', 'Tinos', 'DejaVu Serif', serif !important;
+  background-color: #ffffff !important;
+  color: #000000 !important;
+  line-height: 1.38;
+  font-size: 11.5pt;
+  width: 210mm;
+  min-height: 297mm;
+  max-width: 100%;
+  padding: 13mm 15mm 14mm 15mm !important;
+  box-sizing: border-box !important;
+  position: relative;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+  border-radius: 3px;
+  margin: 0 auto 18px auto;
+  word-break: break-word;
+  overflow-wrap: break-word;
+}
+
+.exam-paper p,
+.exam-paper strong,
+.exam-paper em,
+.exam-page-sheet p,
+.exam-page-sheet strong,
+.exam-page-sheet em {
+  font-family: 'Times New Roman', 'Tinos', 'DejaVu Serif', serif;
+  color: #000000;
+}
+
+.exam-paper span:not(.katex *):not(.katex),
+.exam-page-sheet span:not(.katex *):not(.katex) {
+  font-family: 'Times New Roman', 'Tinos', 'DejaVu Serif', serif;
+  color: #000000;
+}
+
+.exam-paper div:not(.katex *):not(.katex),
+.exam-page-sheet div:not(.katex *):not(.katex) {
+  font-family: 'Times New Roman', 'Tinos', 'DejaVu Serif', serif;
+  color: #000000;
+}
+
+.exam-paper p,
+.exam-page-sheet p {
+  margin-top: 0;
+  margin-bottom: 0.22rem;
+  text-align: justify;
+  text-justify: inter-word;
+}
+
+.exam-paper img,
+.exam-diagram-img,
+.exam-page-sheet img {
+  max-height: 155px !important;
+  max-width: 82% !important;
+  width: auto !important;
+  height: auto !important;
+  display: block !important;
+  margin: 6px auto !important;
+  object-fit: contain !important;
+}
+
+/* Native untouched KaTeX typography in pure black */
+.exam-paper .katex,
+.exam-page-sheet .katex {
+  color: #000000 !important;
+  font-size: 1.03em !important;
+}
+
+.exam-paper .katex *,
+.exam-page-sheet .katex * {
+  color: #000000 !important;
+  border-color: #000000 !important;
+}
+
+.exam-paper .katex svg path,
+.exam-page-sheet .katex svg path {
+  fill: #000000 !important;
+}
+
+.exam-diagram-light {
+  width: 100%;
+  display: block;
+  text-align: center;
+  margin: 6px auto 8px auto;
+  clear: both;
+  position: relative;
+  break-inside: avoid;
+  page-break-inside: avoid;
+  break-before: avoid;
+  page-break-before: avoid;
+}
+
+.exam-diagram-light svg {
+  display: block;
+  margin: 0 auto;
+  max-width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.exam-question-block {
+  margin-bottom: 12px;
+  padding-bottom: 2px;
+  break-inside: auto;
+  page-break-inside: auto;
+}
+
+.exam-q-header {
+  font-weight: bold;
+  font-size: 11.5pt;
+  color: #000000;
+  margin-bottom: 3px;
+  break-after: avoid;
+  page-break-after: avoid;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.exam-p-first {
+  break-before: avoid;
+  page-break-before: avoid;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.exam-sub-item {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.exam-footer-block {
+  break-inside: avoid;
+  page-break-inside: avoid;
+  margin-top: 14px;
+}
