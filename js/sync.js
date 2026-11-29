@@ -150,6 +150,7 @@ function buildProgressPayload(state) {
     problemStatus: state.problemStatus || {},
     problemNotes: state.problemNotes || {},
     mockExamCounter: state.mockExamCounter || 0,
+    customExamsJson: state.customExamsJson || '[]',
     currentMockExamIds: state.currentMockExamIds || [],
     updatedAt: Date.now(),
     clientId: CLIENT_ID

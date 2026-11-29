@@ -182,6 +182,7 @@ function closeExamGeneratorModal() {
 }
 
 function generateNewMockExam() {
+    window.customExamActive = false;
     currentMockExam = EXAM_SLOTS.map(slot => pickRandomProblemForTopic(slot.topicId));
     mockExamCounter++;
     if (currentExamViewMode === 'key') {
@@ -195,6 +196,7 @@ function generateNewMockExam() {
 function swapSingleExamQuestion(slotIndex) {
     const slot = EXAM_SLOTS[slotIndex];
     if (!slot) return;
+    window.customExamActive = false;
     const currentProbId = currentMockExam[slotIndex]?.id;
     const pool = getEligibleProblemPool(slot.topicId, currentProbId);
     if (!pool || pool.length === 0) {
@@ -512,7 +514,7 @@ function renderMockExamAnswerKeyPaper() {
         if (!p) return '';
         const label = `Câu ${idx + 1}`;
         const points = idx < 2 ? '4,0 điểm' : '3,0 điểm';
-        const desc = EXAM_SLOTS[idx]?.desc || '';
+        const desc = p.slotDesc || EXAM_SLOTS[idx]?.desc || '';
         const cleanProblemHTML = formatCleanExamProblem(p.problem);
         const diagramHTML = getPrintReadyExamDiagram(p, `key_q${idx + 1}`);
         const sourceTag = showSource

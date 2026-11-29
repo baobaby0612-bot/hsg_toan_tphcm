@@ -156,6 +156,11 @@
             <span>Thêm bài mới</span>
           </button>
 
+          <button onclick="openCustomExamBuilder()" class="btn-primary btn-amber">
+            <i class="fa-solid fa-pen-ruler"></i>
+            <span>Tự soạn đề (chọn câu)</span>
+          </button>
+
           <button onclick="openExamGeneratorModal()" class="btn-primary">
             <i class="fa-solid fa-file-pdf"></i>
             <span>Tạo đề thi thử (PDF)</span>
@@ -384,6 +389,9 @@
             <button onclick="setCustomExamNumber()" id="exam-number-badge-btn" class="btn-ghost btn-sm accent-outline" title="Đổi số thứ tự đề thi">
               <i class="fa-solid fa-hashtag"></i> <span id="exam-number-badge-label">Đề số 01</span>
             </button>
+            <button onclick="closeExamGeneratorModal();openCustomExamBuilder()" class="btn-ghost btn-sm amber-outline">
+              <i class="fa-solid fa-pen-ruler"></i> Tự soạn đề
+            </button>
             <button onclick="generateNewMockExam()" class="btn-ghost btn-sm">
               <i class="fa-solid fa-shuffle"></i> Đổi đề
             </button>
@@ -451,6 +459,44 @@
           <div id="exam-pages-wrapper" class="flex flex-col items-center" style="width:210mm;max-width:100%;">
             <div id="exam-print-area" class="exam-paper w-full mx-auto" style="position:relative;"></div>
           </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: CUSTOM EXAM BUILDER ================= -->
+  <div id="custom-exam-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-xl ce-modal">
+      <div class="modal-header flex-wrap">
+        <div>
+          <h3><i class="fa-solid fa-pen-ruler text-amber-400 mr-1"></i>Tự Soạn Đề Thi Từ Ngân Hàng Đề</h3>
+          <p class="modal-subtitle" id="ce-total">0/6 câu có nội dung</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <input id="ce-name" class="ce-input" placeholder="Tên đề" />
+          <button onclick="ceSave()" class="btn-primary btn-sm btn-emerald"><i class="fa-solid fa-floppy-disk"></i> Lưu</button>
+          <select id="ce-saved-select" class="ce-input"></select>
+          <button onclick="ceOpenSaved()" class="btn-ghost btn-sm">Mở</button>
+          <button onclick="ceDuplicateSaved()" class="btn-ghost btn-sm">Nhân bản</button>
+          <button onclick="ceDeleteSaved()" class="btn-ghost btn-sm">Xóa</button>
+          <button onclick="ceNew()" class="btn-ghost btn-sm">Đề mới</button>
+          <button onclick="cePreviewCustomExam()" class="btn-primary btn-sm"><i class="fa-solid fa-eye"></i> Xem trước &amp; Xuất PDF</button>
+          <button onclick="closeCustomExamBuilder()" class="btn-icon" aria-label="Đóng"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+      </div>
+      <div class="ce-body">
+        <div class="ce-col">
+          <div class="ce-filters">
+            <input id="ce-search" class="ce-input" style="flex:1" placeholder="Tìm bài..." oninput="ceVisibleCount=40;ceRenderBank()" />
+            <select id="ce-topic" class="ce-input" onchange="ceVisibleCount=40;ceRenderBank()"><option value="all">Tất cả chuyên đề</option></select>
+            <label class="ce-check"><input type="checkbox" id="ce-only-key" onchange="ceVisibleCount=40;ceRenderBank()" /> ★ Trọng tâm</label>
+            <span id="ce-bank-count" class="ce-tag"></span>
+          </div>
+          <div id="ce-bank-list" class="ce-scroll"></div>
+        </div>
+        <div class="ce-col">
+          <div class="ce-filters"><strong>Cấu trúc đề (6 câu · 20 điểm)</strong> <span class="ce-hint">Bấm tiêu đề câu để chọn câu nhận ý mới. Ô điểm để trống = tự chia đều.</span></div>
+          <div id="ce-exam-cards" class="ce-scroll"></div>
         </div>
       </div>
     </div>
@@ -842,6 +888,7 @@
   <script src="js/data-problems.js?v=2"></script>
   <script src="js/storage.js?v=2"></script>
   <script src="js/mock-exam.js?v=2"></script>
+  <script src="js/custom-exam.js?v=1"></script>
   <script src="js/importer.js?v=2"></script>
   <script src="js/diagrams-modal.js?v=2"></script>
   <script src="js/app.js?v=2"></script>

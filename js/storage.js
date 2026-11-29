@@ -150,7 +150,11 @@ function loadFromLocalStorageFallback() {
     if (data.problemNotes && typeof data.problemNotes === 'object') {
       Object.assign(problemNotes, data.problemNotes);
     }
-    if (typeof data.mockExamCounter === 'number' && typeof mockExamCounter !== 'undefined') {
+    if (typeof data.customExamsJson === 'string' && typeof window.mergeCustomExams === 'function') {
+    try { window.mergeCustomExams(JSON.parse(data.customExamsJson)); } catch (e) {}
+  }
+
+  if (typeof data.mockExamCounter === 'number' && typeof mockExamCounter !== 'undefined') {
       mockExamCounter = data.mockExamCounter;
     }
     if (typeof data.lastBackupAt === 'string') {
@@ -177,6 +181,7 @@ function exportProgressJSON() {
     customProblems: typeof customProblems !== 'undefined' ? customProblems : [],
     diagramOverrides,
     mockExamCounter: typeof mockExamCounter === 'number' ? mockExamCounter : 0,
+    customExams: typeof customExams !== 'undefined' ? customExams : [],
     exportedAt: lastBackupAt
   };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -199,6 +204,7 @@ function importProgressJSON(event) {
   reader.onload = function (e) {
     try {
       const data = JSON.parse(e.target.result);
+      if (Array.isArray(data.customExams) && typeof window.mergeCustomExams === 'function') window.mergeCustomExams(data.customExams);
       let restoredStatusCount = 0;
       let restoredCustomCount = 0;
       let restoredDiagCount = 0;
@@ -279,6 +285,7 @@ window.getSyncState = () => ({
   customProblems: typeof customProblems !== 'undefined' ? [...customProblems] : [],
   diagramOverrides: { ...diagramOverrides },
   mockExamCounter: typeof mockExamCounter === 'number' ? mockExamCounter : 0,
+  customExamsJson: typeof window.getCustomExamsJson === 'function' ? window.getCustomExamsJson() : '[]',
   currentMockExamIds:
     typeof currentMockExam !== 'undefined' && Array.isArray(currentMockExam)
       ? currentMockExam.map((p) => p?.id || '')
