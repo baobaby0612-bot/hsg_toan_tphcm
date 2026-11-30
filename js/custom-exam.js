@@ -375,7 +375,9 @@ function ceRenderBank() {
     const q = (document.getElementById('ce-search')?.value || '').toLowerCase().trim();
     const topic = document.getElementById('ce-topic')?.value || 'all';
     const onlyKey = document.getElementById('ce-only-key')?.checked;
-    const hideDone = document.getElementById('ce-hide-done')?.checked;
+    const hideDoneEl = document.getElementById('ce-hide-done');
+    const hideDone = !!hideDoneEl?.checked;
+    try { localStorage.setItem('hsg_ce_hide_done_v1', hideDone ? '1' : '0'); } catch (e) {}
     const used = ceUsedSet();
     const rows = [];
     PROBLEMS.forEach((p, pi) => {
@@ -392,6 +394,10 @@ function ceRenderBank() {
     const shown = rows.slice(0, ceVisibleCount);
     const cnt = document.getElementById('ce-bank-count');
     if (cnt) cnt.textContent = `${rows.length} bài`;
+    if (rows.length === 0) {
+        box.innerHTML = '<div class="ce-empty">Không có bài nào khớp bộ lọc hiện tại.</div>';
+        return;
+    }
     box.innerHTML = shown.map(pi => {
         const p = PROBLEMS[pi];
         const open = ceExpanded.has(pi);
@@ -472,6 +478,13 @@ function ceRender() {
     if (topicSel && topicSel.options.length <= 1 && typeof TOPICS !== 'undefined') {
         topicSel.innerHTML = '<option value="all">Tất cả chuyên đề</option>' +
             TOPICS.map(t => `<option value="${t.id}">${ceEsc(t.shortName)}</option>`).join('');
+    }
+    const hideDoneEl = document.getElementById('ce-hide-done');
+    if (hideDoneEl) {
+        try {
+            const savedHide = localStorage.getItem('hsg_ce_hide_done_v1');
+            if (savedHide !== null) hideDoneEl.checked = savedHide === '1';
+        } catch (e) {}
     }
     ceRenderSaved();
     ceRenderBank();
