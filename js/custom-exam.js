@@ -375,11 +375,14 @@ function ceRenderBank() {
     const q = (document.getElementById('ce-search')?.value || '').toLowerCase().trim();
     const topic = document.getElementById('ce-topic')?.value || 'all';
     const onlyKey = document.getElementById('ce-only-key')?.checked;
+    const hideDone = document.getElementById('ce-hide-done')?.checked;
     const used = ceUsedSet();
     const rows = [];
     PROBLEMS.forEach((p, pi) => {
         if (topic !== 'all' && p.topic !== topic) return;
         if (onlyKey && !p.isKey) return;
+        const isDone = typeof problemStatus !== 'undefined' && problemStatus[p.id] === 'done';
+        if (hideDone && isDone) return;
         if (q) {
             const hay = ((p.title || '') + ' ' + (p.source || '') + ' ' + (p.subtopic || '') + ' ' + ceSnippet(p.problem, 4000)).toLowerCase();
             if (!hay.includes(q)) return;
@@ -392,6 +395,7 @@ function ceRenderBank() {
     box.innerHTML = shown.map(pi => {
         const p = PROBLEMS[pi];
         const open = ceExpanded.has(pi);
+        const isDone = typeof problemStatus !== 'undefined' && problemStatus[p.id] === 'done';
         let body = '';
         if (open) {
             const parts = parseProblemParts(p.problem);
@@ -411,7 +415,7 @@ function ceRenderBank() {
             <div class="ce-prob-head" onclick="ceToggle(${pi})">
                 <i class="fa-solid ${open ? 'fa-chevron-down' : 'fa-chevron-right'}"></i>
                 <div><div class="ce-prob-title">${ceEsc(p.title || p.id)}</div>
-                <div class="ce-prob-meta">${ceEsc(p.source || '')} · ${ceEsc(p.topic || '')}${p.isKey ? ' · ★' : ''}</div></div>
+                <div class="ce-prob-meta">${ceEsc(p.source || '')} · ${ceEsc(p.topic || '')}${p.isKey ? ' · ★' : ''}${isDone ? ' · ✅ Thành thạo' : ''}</div></div>
             </div>${body}</div>`;
     }).join('') + (rows.length > shown.length
         ? `<button class="btn-ghost btn-sm" style="margin:8px auto;display:block" onclick="ceMore()">Hiện thêm (${rows.length - shown.length})</button>` : '');
