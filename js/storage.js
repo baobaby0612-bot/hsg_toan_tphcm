@@ -325,6 +325,14 @@ window.applyRemoteSyncState = (data) => {
     });
   }
 
+  if (typeof data.customExamsJson === 'string' && typeof window.mergeCustomExams === 'function') {
+    try {
+      window.mergeCustomExams(JSON.parse(data.customExamsJson));
+    } catch (e) {
+      console.warn('Error merging remote custom exams:', e);
+    }
+  }
+
   if (typeof data.mockExamCounter === 'number' && typeof mockExamCounter !== 'undefined') {
     mockExamCounter = data.mockExamCounter;
   }

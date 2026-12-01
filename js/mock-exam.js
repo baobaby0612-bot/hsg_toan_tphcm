@@ -89,10 +89,10 @@ function updateFitPageBtn(active) {
     const text = document.getElementById('fit-page-btn-text');
     if (!btn || !text) return;
     if (active) {
-        btn.className = "ml-1 px-2.5 py-1 text-xs font-bold rounded-lg bg-indigo-600 text-white border border-indigo-400 shadow-md transition flex items-center gap-1.5";
+        btn.className = "btn-primary btn-sm";
         text.textContent = "Kích thước chuẩn (100%)";
     } else {
-        btn.className = "ml-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-200 border border-indigo-500/40 transition flex items-center gap-1.5";
+        btn.className = "btn-ghost btn-sm accent-outline";
         text.textContent = "Thu vừa khung nhìn";
     }
 }
@@ -160,8 +160,8 @@ function openExamGeneratorModal() {
     const btnExam = document.getElementById('tab-btn-view-exam');
     const btnKey = document.getElementById('tab-btn-view-key');
     if (btnExam && btnKey) {
-        btnExam.className = 'px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 bg-indigo-600 text-white shadow';
-        btnKey.className = 'px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white transition flex items-center gap-1.5';
+        btnExam.className = 'tab-btn active';
+        btnKey.className = 'tab-btn';
     }
     if (currentMockExam.length === 0) {
         generateNewMockExam();

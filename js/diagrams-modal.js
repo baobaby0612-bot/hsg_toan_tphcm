@@ -110,14 +110,23 @@ function openSourceInspectorModal(data) {
 
     // Target page
     currentSourcePDFPageNum = parseInt(data.sourcePage) || 1;
-    const pageNumInput = document.getElementById('source-pdf-page-num');
-    if (pageNumInput) pageNumInput.value = currentSourcePDFPageNum;
+    const pageIndicator = document.getElementById('source-pdf-page-indicator');
+    if (pageIndicator) {
+        pageIndicator.textContent = currentSourcePDFDoc
+            ? `Trang ${currentSourcePDFPageNum} / ${currentSourcePDFDoc.numPages}`
+            : `Trang ${currentSourcePDFPageNum}`;
+    }
 
     const modal = document.getElementById('source-inspector-modal');
     if (modal) modal.classList.remove('hidden');
 
     // If a PDF document was already loaded in this session, render the target page immediately
     if (currentSourcePDFDoc) {
+        const wrapper = document.getElementById('source-canvas-wrapper');
+        if (wrapper) wrapper.classList.remove('hidden');
+        if (currentSourcePDFPageNum > currentSourcePDFDoc.numPages) {
+            currentSourcePDFPageNum = 1;
+        }
         renderSourcePDFPage(currentSourcePDFPageNum);
     }
 }
@@ -131,14 +140,8 @@ async function loadSourcePDFFile(event) {
     const file = event.target.files[0];
     if (!file) return;
 
-    const placeholder = document.getElementById('source-pdf-placeholder');
-    const canvas = document.getElementById('source-pdf-canvas');
-    const loading = document.getElementById('source-pdf-loading');
-    const controls = document.getElementById('source-pdf-controls');
-    const pageCountEl = document.getElementById('source-pdf-page-count');
-
-    if (placeholder) placeholder.classList.add('hidden');
-    if (loading) loading.classList.remove('hidden');
+    const wrapper = document.getElementById('source-canvas-wrapper');
+    const pageIndicator = document.getElementById('source-pdf-page-indicator');
 
     try {
         if (typeof pdfjsLib === 'undefined') {
@@ -150,11 +153,13 @@ async function loadSourcePDFFile(event) {
         const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
         currentSourcePDFDoc = await loadingTask.promise;
 
-        if (pageCountEl) pageCountEl.textContent = currentSourcePDFDoc.numPages;
-        if (controls) controls.classList.remove('hidden');
+        if (wrapper) wrapper.classList.remove('hidden');
 
-        if (currentSourcePDFPageNum > currentSourcePDFDoc.numPages) {
+        if (currentSourcePDFPageNum > currentSourcePDFDoc.numPages || currentSourcePDFPageNum < 1) {
             currentSourcePDFPageNum = 1;
+        }
+        if (pageIndicator) {
+            pageIndicator.textContent = `Trang ${currentSourcePDFPageNum} / ${currentSourcePDFDoc.numPages}`;
         }
 
         await renderSourcePDFPage(currentSourcePDFPageNum);
@@ -162,17 +167,19 @@ async function loadSourcePDFFile(event) {
     } catch (err) {
         console.error("Lỗi đọc PDF:", err);
         showToast("Không thể hiển thị PDF: " + err.message, "error");
-        if (placeholder) placeholder.classList.remove('hidden');
     } finally {
-        if (loading) loading.classList.add('hidden');
+        event.target.value = '';
     }
 }
 
 async function renderSourcePDFPage(num) {
     if (!currentSourcePDFDoc) return;
     const canvas = document.getElementById('source-pdf-canvas');
-    const pageNumInput = document.getElementById('source-pdf-page-num');
+    const wrapper = document.getElementById('source-canvas-wrapper');
+    const pageIndicator = document.getElementById('source-pdf-page-indicator');
     if (!canvas) return;
+
+    if (wrapper) wrapper.classList.remove('hidden');
 
     const page = await currentSourcePDFDoc.getPage(num);
     const container = canvas.parentElement;
@@ -190,7 +197,9 @@ async function renderSourcePDFPage(num) {
         viewport: viewport
     };
     await page.render(renderContext).promise;
-    if (pageNumInput) pageNumInput.value = num;
+    if (pageIndicator) {
+        pageIndicator.textContent = `Trang ${num} / ${currentSourcePDFDoc.numPages}`;
+    }
 }
 
 function changeSourcePDFPage(delta) {
@@ -229,13 +238,7 @@ function updateCandidateSelectionUI() {
     const btnCommit = document.getElementById('btn-commit-paste');
     const countCommit = document.getElementById('paste-commit-count');
     if (btnCommit) {
-        if (selectedCount === 0) {
-            btnCommit.disabled = true;
-            btnCommit.className = 'w-full py-3 px-4 rounded-xl font-bold bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700/50 flex items-center justify-center gap-2';
-        } else {
-            btnCommit.disabled = false;
-            btnCommit.className = 'w-full py-3 px-4 rounded-xl font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/30 transition flex items-center justify-center gap-2';
-        }
+        btnCommit.disabled = selectedCount === 0;
     }
     if (countCommit) countCommit.textContent = selectedCount;
 }
@@ -275,6 +278,12 @@ function commitSingleCandidate(index) {
             customProblems.push(cleanProblem);
         }
     }
+    if (typeof problemStatus !== 'undefined' && !problemStatus[cleanProblem.id]) {
+        problemStatus[cleanProblem.id] = 'todo';
+    }
+    if (typeof problemNotes !== 'undefined' && problemNotes[cleanProblem.id] === undefined) {
+        problemNotes[cleanProblem.id] = '';
+    }
     if (typeof saveCustomProblems === 'function') {
         saveCustomProblems();
     }
@@ -294,7 +303,8 @@ function commitSingleCandidate(index) {
     if (typeof updateProgressUI === 'function') updateProgressUI();
     if (typeof renderTopicSidebar === 'function') renderTopicSidebar();
     if (typeof updateCuratedStatsUI === 'function') updateCuratedStatsUI();
-    if (typeof renderManageTab === 'function') renderManageTab();
+    if (typeof renderCustomProblemsManageList === 'function') renderCustomProblemsManageList();
+    if (typeof window.triggerCloudSave === 'function') window.triggerCloudSave();
 }
 
 function removeCandidate(index) {
@@ -423,7 +433,8 @@ function saveDiagramModalChanges() {
                 diagramSVG: tempEditingDiagramSVG,
                 diagramCleared: !tempEditingDiagramImg && !tempEditingDiagramSVG
             };
-            saveDiagramOverrides(); markProgressDirty();
+            saveDiagramOverrides();
+            if (typeof window.triggerCloudSave === 'function') window.triggerCloudSave(); else markProgressDirty();
 
             const cp = customProblems.find(x => x.id === id);
             if (cp) {
@@ -671,7 +682,7 @@ document.addEventListener('paste', function(e) {
     }
 
     // 3. If Problem Detail Modal is open
-    const detailModal = document.getElementById('problem-detail-modal');
+    const detailModal = document.getElementById('detail-modal');
     if (detailModal && !detailModal.classList.contains('hidden') && typeof activeModalProblemId !== 'undefined' && activeModalProblemId) {
         if (e.clipboardData && e.clipboardData.items) {
             for (let i = 0; i < e.clipboardData.items.length; i++) {

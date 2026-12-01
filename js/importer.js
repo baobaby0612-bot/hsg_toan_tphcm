@@ -561,13 +561,7 @@ function renderPastedPreviewCards() {
     }
 
     if (btnCommit) {
-        if (selectedCount === 0) {
-            btnCommit.disabled = true;
-            btnCommit.className = 'w-full py-3 px-4 rounded-xl font-bold bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700/50 flex items-center justify-center gap-2';
-        } else {
-            btnCommit.disabled = false;
-            btnCommit.className = 'w-full py-3 px-4 rounded-xl font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/30 transition flex items-center justify-center gap-2';
-        }
+        btnCommit.disabled = selectedCount === 0;
     }
 
     if (!container) return;
@@ -585,7 +579,8 @@ function renderPastedPreviewCards() {
 
     let html = '';
     pastedCandidates.forEach((c, i) => {
-        const topicName = TOPICS[c.topic] || `Chuyên đề ${c.topic}`;
+        const topicObj = Array.isArray(TOPICS) ? TOPICS.find(t => t.id === c.topic) : null;
+        const topicName = topicObj ? topicObj.shortName : `Chuyên đề ${c.topic}`;
         const dup = c.duplicateInfo;
         const isSelected = c.selected !== false;
 
@@ -599,7 +594,7 @@ function renderPastedPreviewCards() {
                         <i class="fa-solid fa-triangle-exclamation text-rose-400"></i>
                         <span>Phát hiện <strong>trùng ${simPct}%</strong> với câu trong Ngân Hàng: <em class="text-white">"${matchTitle}"</em></span>
                     </div>
-                    <button type="button" onclick="openDuplicateCompareModal(${i})" class="px-2.5 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-semibold border border-rose-500/30 transition text-[11px] shrink-0">
+                    <button type="button" onclick="openDuplicateComparisonModal(${i})" class="px-2.5 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-semibold border border-rose-500/30 transition text-[11px] shrink-0">
                         <i class="fa-solid fa-code-compare"></i> So sánh chi tiết
                     </button>
                 </div>
@@ -1073,6 +1068,12 @@ function commitPastedProblems() {
                 customProblems.push(cleanProblem);
             }
         }
+        if (typeof problemStatus !== 'undefined' && !problemStatus[cleanProblem.id]) {
+            problemStatus[cleanProblem.id] = 'todo';
+        }
+        if (typeof problemNotes !== 'undefined' && problemNotes[cleanProblem.id] === undefined) {
+            problemNotes[cleanProblem.id] = '';
+        }
         addedCount++;
     });
 
@@ -1098,7 +1099,8 @@ function commitPastedProblems() {
     if (typeof updateProgressUI === 'function') updateProgressUI();
     if (typeof renderTopicSidebar === 'function') renderTopicSidebar();
     if (typeof updateCuratedStatsUI === 'function') updateCuratedStatsUI();
-    if (typeof renderManageTab === 'function') renderManageTab();
+    if (typeof renderCustomProblemsManageList === 'function') renderCustomProblemsManageList();
+    if (typeof window.triggerCloudSave === 'function') window.triggerCloudSave();
 }
 
 // Render custom problems in manage tab
