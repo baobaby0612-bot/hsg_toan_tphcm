@@ -346,19 +346,9 @@ function getPrintReadyExamDiagram(p, uniquePrefix = 'diag') {
     return '';
 }
 
-// Format a single question cleanly with smart paragraph & diagram grouping (no orphaned headers or split figures)
-function buildSingleExamQuestionHTML(p, idx, showSource, includeInlineHint = false) {
-    const label = `Câu ${idx + 1}`;
-    const points = idx < 2 ? '4,0 điểm' : '3,0 điểm';
-    const cleanProblemHTML = formatCleanExamProblem(p.problem);
-    const diagramHTML = getPrintReadyExamDiagram(p, `q${idx + 1}`);
-    const sourceTag = showSource
-        ? `<span style="font-size: 9.5pt; font-weight: normal; font-style: italic; color: #475569;"> (${p.source})</span>`
-        : '';
-
-    const paragraphs = cleanProblemHTML.match(/<p[^>]*>[\s\S]*?<\/p>/gi) || [`<p>${cleanProblemHTML}</p>`];
-
-    // Attach diagram directly after the paragraph that mentions the figure (or the last paragraph)
+// Attach a diagram cleanly after the paragraph that mentions the figure (or the last paragraph)
+function buildParagraphsWithDiagramHTML(cleanHTML, diagramHTML, glueFirstToHeader = true) {
+    const paragraphs = cleanHTML.match(/<p[^>]*>[\s\S]*?<\/p>/gi) || [`<p>${cleanHTML}</p>`];
     let targetParaIndex = -1;
     if (diagramHTML && diagramHTML.trim()) {
         for (let i = 0; i < paragraphs.length; i++) {
@@ -372,17 +362,40 @@ function buildSingleExamQuestionHTML(p, idx, showSource, includeInlineHint = fal
         }
     }
 
-    let bodyParts = '';
+    let html = '';
     paragraphs.forEach((paraHTML, pIdx) => {
-        const isFirstPara = (pIdx === 0);
         const attachDiag = (pIdx === targetParaIndex) ? diagramHTML : '';
-        if (isFirstPara) {
-            // Glue first paragraph + diagram (if on first para) so header + lead paragraph never split across pages
-            bodyParts += `<div class="exam-p-first">${paraHTML}${attachDiag}</div>`;
+        if (glueFirstToHeader && pIdx === 0) {
+            html += `<div class="exam-p-first">${paraHTML}${attachDiag}</div>`;
         } else {
-            bodyParts += `<div class="exam-sub-item">${paraHTML}${attachDiag}</div>`;
+            html += `<div class="exam-sub-item">${paraHTML}${attachDiag}</div>`;
         }
     });
+    return html;
+}
+
+// Format a single question cleanly with smart paragraph & diagram grouping (no orphaned headers or split figures)
+function buildSingleExamQuestionHTML(p, idx, showSource, includeInlineHint = false) {
+    const label = `Câu ${idx + 1}`;
+    const points = idx < 2 ? '4,0 điểm' : '3,0 điểm';
+    const sourceTag = showSource
+        ? `<span style="font-size: 9.5pt; font-weight: normal; font-style: italic; color: #475569;"> (${p.source})</span>`
+        : '';
+
+    let bodyParts = '';
+    if (p.isCustomComposed && Array.isArray(p.customItems) && p.customItems.length > 0) {
+        p.customItems.forEach((item, itemIdx) => {
+            const cleanItemHTML = formatCleanExamProblem(item.html);
+            const itemDiagramHTML = (item.showDiagram && item.srcProb)
+                ? getPrintReadyExamDiagram(item.srcProb, `q${idx + 1}_i${itemIdx + 1}`)
+                : '';
+            bodyParts += buildParagraphsWithDiagramHTML(cleanItemHTML, itemDiagramHTML, itemIdx === 0);
+        });
+    } else {
+        const cleanProblemHTML = formatCleanExamProblem(p.problem);
+        const diagramHTML = getPrintReadyExamDiagram(p, `q${idx + 1}`);
+        bodyParts = buildParagraphsWithDiagramHTML(cleanProblemHTML, diagramHTML, true);
+    }
 
     let inlineHintHTML = '';
     if (includeInlineHint && p.hint && p.hint.trim()) {
@@ -515,8 +528,20 @@ function renderMockExamAnswerKeyPaper() {
         const label = `Câu ${idx + 1}`;
         const points = idx < 2 ? '4,0 điểm' : '3,0 điểm';
         const desc = p.slotDesc || EXAM_SLOTS[idx]?.desc || '';
-        const cleanProblemHTML = formatCleanExamProblem(p.problem);
-        const diagramHTML = getPrintReadyExamDiagram(p, `key_q${idx + 1}`);
+        let statementContentHTML = '';
+        if (p.isCustomComposed && Array.isArray(p.customItems) && p.customItems.length > 0) {
+            statementContentHTML = p.customItems.map((item, itemIdx) => {
+                const cleanItemHTML = formatCleanExamProblem(item.html);
+                const itemDiagramHTML = (item.showDiagram && item.srcProb)
+                    ? getPrintReadyExamDiagram(item.srcProb, `key_q${idx + 1}_i${itemIdx + 1}`)
+                    : '';
+                return `<div>${cleanItemHTML}${itemDiagramHTML}</div>`;
+            }).join('');
+        } else {
+            const cleanProblemHTML = formatCleanExamProblem(p.problem);
+            const diagramHTML = getPrintReadyExamDiagram(p, `key_q${idx + 1}`);
+            statementContentHTML = `<div>${cleanProblemHTML}</div>${diagramHTML}`;
+        }
         const sourceTag = showSource
             ? `<span style="font-size: 9.5pt; font-weight: normal; font-style: italic; color: #475569;"> (${p.source})</span>`
             : '';
@@ -531,8 +556,7 @@ function renderMockExamAnswerKeyPaper() {
                 </div>
                 <div class="exam-p-first" style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 4px; padding: 6px 10px; margin-bottom: 6px; font-size: 10.5pt; color: #1e293b; line-height: 1.42;">
                     <div style="font-weight: bold; color: #0f172a; margin-bottom: 2px;">Đề bài:</div>
-                    <div>${cleanProblemHTML}</div>
-                    ${diagramHTML}
+                    ${statementContentHTML}
                 </div>
                 <div class="exam-sub-item" style="background-color: #fffbeb; border: 1px solid #fde68a; border-left: 3px solid #d97706; border-radius: 4px; padding: 7px 11px; font-size: 11pt; color: #000000; line-height: 1.48;">
                     <div style="font-weight: bold; color: #92400e; margin-bottom: 3px;">

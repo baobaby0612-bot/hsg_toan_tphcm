@@ -1348,6 +1348,8 @@ table th, table td { border-color: var(--border); }
 .ce-mini:hover { background:rgba(99,102,241,.4); }
 .ce-mini-main { background:rgba(16,185,129,.25); border-color:rgba(16,185,129,.5); }
 .ce-danger:hover { background:rgba(239,68,68,.5); }
+.ce-diag-on { background:rgba(129,201,149,.2); border-color:rgba(129,201,149,.55); color:#81c995; }
+.ce-diag-off { opacity:.45; }
 .ce-card { border:1px solid rgba(148,163,184,.25); border-radius:8px; margin-bottom:8px; }
 .ce-card.ce-target { border-color:#f59e0b; }
 .ce-card-head { padding:6px 8px; cursor:pointer; color:#e2e8f0; font-size:13px; background:rgba(30,41,59,.6); border-radius:8px 8px 0 0; }

@@ -169,7 +169,45 @@ function ceItemLabel(item) {
     return `${partTxt}${subTxt}`;
 }
 
-// Build 6 "virtual problems" so the existing render/PDF pipeline can be reused as-is
+function ceProblemHasDiagram(p) {
+    if (!p) return false;
+    if (typeof hasProblemDiagram === 'function') return hasProblemDiagram(p);
+    const ov = (typeof diagramOverrides !== 'undefined' && diagramOverrides[p.id]) || null;
+    if (ov) {
+        if (ov.diagramCleared) return false;
+        if (ov.diagramImg || ov.diagramSVG) return true;
+    }
+    return Boolean(p.diagramImg || p.diagramSVG || p.diagram);
+}
+
+// Resolve whether each item in a question should display its source problem's diagram.
+// Defaults to showing each source problem's diagram once (on the item that mentions the figure, or the first item).
+function ceResolveItemShowDiagram(items) {
+    const defaultOwnerBySrc = new Map();
+    const figRegex = /(?:hình\s+(?:vẽ|bên|dưới|sau)|đồ\s+thị|mô\s+hình|sơ\s+đồ)/i;
+
+    items.forEach((it, idx) => {
+        const sp = ceFindProblem(it.srcId);
+        if (!ceProblemHasDiagram(sp)) return;
+        const html = ceItemHTML(it, idx + 1, 0);
+        const mentionsFig = figRegex.test(html);
+        if (!defaultOwnerBySrc.has(it.srcId)) {
+            defaultOwnerBySrc.set(it.srcId, { idx, mentionsFig });
+        } else if (mentionsFig && !defaultOwnerBySrc.get(it.srcId).mentionsFig) {
+            defaultOwnerBySrc.set(it.srcId, { idx, mentionsFig: true });
+        }
+    });
+
+    return items.map((it, idx) => {
+        const sp = ceFindProblem(it.srcId);
+        if (!ceProblemHasDiagram(sp)) return false;
+        if (typeof it.showDiagram === 'boolean') return it.showDiagram;
+        const owner = defaultOwnerBySrc.get(it.srcId);
+        return Boolean(owner && owner.idx === idx);
+    });
+}
+
+// Build 6 "virtual problems" so the existing render/PDF pipeline can be reused with per-item diagrams
 function buildCustomExamProblems(draft) {
     return draft.questions.map((q, qi) => {
         if (!q.items.length) {
@@ -184,28 +222,29 @@ function buildCustomExamProblems(draft) {
             ceDraft = saved;
             return r;
         })();
-        const problem = q.items.map((it, i) => ceItemHTML(it, i + 1, pts[i])).join('');
-        const hint = q.items.map((it, i) => ceItemHintHTML(it, i + 1)).join('');
+        const diagFlags = ceResolveItemShowDiagram(q.items);
+        const customItems = q.items.map((it, i) => ({
+            html: ceItemHTML(it, i + 1, pts[i]),
+            hintHtml: ceItemHintHTML(it, i + 1),
+            srcProb: ceFindProblem(it.srcId),
+            showDiagram: diagFlags[i]
+        }));
+        const problem = customItems.map(ci => ci.html).join('');
+        const hint = customItems.map(ci => ci.hintHtml).join('');
         const sources = Array.from(new Set(q.items.map(it => (ceFindProblem(it.srcId) || {}).source).filter(Boolean)));
-        let baseP = null;
-        for (const it of q.items) {
-            const sp = ceFindProblem(it.srcId);
-            const ov = (typeof diagramOverrides !== 'undefined' && diagramOverrides[sp && sp.id]) || null;
-            if (sp && (sp.diagram || sp.diagramSVG || sp.diagramImg || (ov && (ov.diagramSVG || ov.diagramImg)))) {
-                baseP = sp;
-                break;
-            }
-        }
-        const base = baseP || ceFindProblem(q.items[0].srcId) || {};
+        const firstWithDiag = customItems.find(ci => ci.showDiagram && ci.srcProb)?.srcProb || null;
+        const base = firstWithDiag || ceFindProblem(q.items[0].srcId) || {};
         return {
             id: base.id || ('ce_' + qi),
             source: sources.join('; '),
             title: 'Câu tự soạn',
             problem,
             hint,
-            diagram: baseP ? baseP.diagram : undefined,
-            diagramSVG: baseP ? baseP.diagramSVG : undefined,
-            diagramImg: baseP ? baseP.diagramImg : undefined,
+            isCustomComposed: true,
+            customItems,
+            diagram: firstWithDiag ? firstWithDiag.diagram : undefined,
+            diagramSVG: firstWithDiag ? firstWithDiag.diagramSVG : undefined,
+            diagramImg: firstWithDiag ? firstWithDiag.diagramImg : undefined,
             slotDesc: 'Tự soạn'
         };
     });
@@ -294,7 +333,11 @@ function ceAdd(pi, partIdx, subKey) {
     if (subKey) {
         const ex = items.find(it => it.srcId === p.id && it.part === partIdx && Array.isArray(it.subs));
         if (ex) {
-            if (!ex.subs.includes(subKey)) ex.subs.push(subKey);
+            if (ex.subs.includes(subKey)) {
+                showToast('Ý nhỏ này đã có trong câu đó rồi!', 'warning');
+                return;
+            }
+            ex.subs.push(subKey);
         } else {
             items.push({ srcId: p.id, part: partIdx, subs: [subKey] });
         }
@@ -309,6 +352,15 @@ function ceAdd(pi, partIdx, subKey) {
     ceRenderExam();
     ceRenderBank();
     showToast(`Đã thêm vào ${CE_TOPIC_ORDER_LABEL[ceTargetQ]}`);
+}
+
+function ceToggleDiagram(q, i) {
+    const items = ceDraft.questions[q]?.items;
+    if (!items || !items[i]) return;
+    const flags = ceResolveItemShowDiagram(items);
+    items[i].showDiagram = !flags[i];
+    ceSaveDraft();
+    ceRenderExam();
 }
 
 function ceRemove(q, i) {
@@ -347,10 +399,36 @@ function ceMore() {
 }
 
 // ---------- UI ----------
-function ceUsedSet() {
-    const s = new Set();
-    ceDraft.questions.forEach(q => q.items.forEach(it => s.add(it.srcId + '|' + it.part)));
-    return s;
+function ceUsageMap() {
+    const map = new Map();
+    ceDraft.questions.forEach(q => q.items.forEach(it => {
+        const k = it.srcId + '|' + it.part;
+        if (!map.has(k)) map.set(k, { full: false, subs: new Set() });
+        const entry = map.get(k);
+        if (!Array.isArray(it.subs) || it.subs.length === 0) {
+            entry.full = true;
+        } else {
+            it.subs.forEach(s => entry.subs.add(s));
+        }
+    }));
+    return map;
+}
+
+function ceIsPartFullyUsed(p, partIdx, part, usageMap) {
+    const u = usageMap.get(p.id + '|' + partIdx);
+    if (!u) return false;
+    if (u.full) return true;
+    if (part.subs && part.subs.length > 0 && part.subs.every(s => u.subs.has(s.key))) return true;
+    return false;
+}
+
+function ceProblemUsageStats(p, usageMap) {
+    const parts = parseProblemParts(p.problem);
+    let remaining = 0;
+    parts.forEach((part, idx) => {
+        if (!ceIsPartFullyUsed(p, idx, part, usageMap)) remaining++;
+    });
+    return { total: parts.length, remaining, parts };
 }
 
 function ceSnippet(html, max) {
@@ -377,19 +455,24 @@ function ceRenderBank() {
     const onlyKey = document.getElementById('ce-only-key')?.checked;
     const hideDoneEl = document.getElementById('ce-hide-done');
     const hideDone = !!hideDoneEl?.checked;
+    const hideUsedEl = document.getElementById('ce-hide-used');
+    const hideUsed = hideUsedEl ? !!hideUsedEl.checked : true;
     try { localStorage.setItem('hsg_ce_hide_done_v1', hideDone ? '1' : '0'); } catch (e) {}
-    const used = ceUsedSet();
+    try { localStorage.setItem('hsg_ce_hide_used_v1', hideUsed ? '1' : '0'); } catch (e) {}
+    const usageMap = ceUsageMap();
     const rows = [];
     PROBLEMS.forEach((p, pi) => {
         if (topic !== 'all' && p.topic !== topic) return;
         if (onlyKey && !p.isKey) return;
         const isDone = typeof problemStatus !== 'undefined' && problemStatus[p.id] === 'done';
         if (hideDone && isDone) return;
+        const stats = ceProblemUsageStats(p, usageMap);
+        if (hideUsed && stats.remaining === 0) return;
         if (q) {
             const hay = ((p.title || '') + ' ' + (p.source || '') + ' ' + (p.subtopic || '') + ' ' + ceSnippet(p.problem, 4000)).toLowerCase();
             if (!hay.includes(q)) return;
         }
-        rows.push(pi);
+        rows.push({ pi, stats });
     });
     const shown = rows.slice(0, ceVisibleCount);
     const cnt = document.getElementById('ce-bank-count');
@@ -398,22 +481,31 @@ function ceRenderBank() {
         box.innerHTML = '<div class="ce-empty">Không có bài nào khớp bộ lọc hiện tại.</div>';
         return;
     }
-    box.innerHTML = shown.map(pi => {
+    box.innerHTML = shown.map(({ pi, stats }) => {
         const p = PROBLEMS[pi];
         const open = ceExpanded.has(pi);
         const isDone = typeof problemStatus !== 'undefined' && problemStatus[p.id] === 'done';
+        const hasDiag = ceProblemHasDiagram(p);
+        const partialBadge = stats.remaining < stats.total && stats.remaining > 0
+            ? ` · còn ${stats.remaining}/${stats.total} ý`
+            : (stats.remaining === 0 ? ' · đã chọn hết' : '');
         let body = '';
         if (open) {
-            const parts = parseProblemParts(p.problem);
+            const parts = stats.parts;
             body = '<div class="ce-parts">' + parts.map((part, idx) => {
-                const isUsed = used.has(p.id + '|' + idx);
-                const subBtns = part.subs.map(s =>
-                    `<button class="ce-mini" onclick="ceAdd(${pi},${idx},'${s.key}')" title="Chỉ thêm ý ${s.key})">+ ${s.key})</button>`).join('');
-                return `<div class="ce-part ${isUsed ? 'ce-used' : ''}">
+                const isFullyUsed = ceIsPartFullyUsed(p, idx, part, usageMap);
+                if (hideUsed && isFullyUsed) return '';
+                const u = usageMap.get(p.id + '|' + idx);
+                const subBtns = part.subs.map(s => {
+                    const subUsed = Boolean(u && (u.full || u.subs.has(s.key)));
+                    if (hideUsed && subUsed) return '';
+                    return `<button class="ce-mini ${subUsed ? 'ce-diag-off' : ''}" onclick="ceAdd(${pi},${idx},'${s.key}')" title="Chỉ thêm ý ${s.key})">+ ${s.key})${subUsed ? ' ✓' : ''}</button>`;
+                }).join('');
+                return `<div class="ce-part ${isFullyUsed ? 'ce-used' : ''}">
                     <div class="ce-part-text">${part.lead.join('')}${part.subs.map(s => s.html).join('')}</div>
                     <div class="ce-part-actions">
                         <button class="ce-mini ce-mini-main" onclick="ceAdd(${pi},${idx},null)">+ ${part.num ? 'Ý ' + part.num : 'Cả bài'} → ${CE_TOPIC_ORDER_LABEL[ceTargetQ]}</button>
-                        ${subBtns}${isUsed ? '<span class="ce-tag">đã chọn</span>' : ''}
+                        ${subBtns}${isFullyUsed ? '<span class="ce-tag">đã chọn</span>' : ''}
                     </div></div>`;
             }).join('') + '</div>';
         }
@@ -421,7 +513,7 @@ function ceRenderBank() {
             <div class="ce-prob-head" onclick="ceToggle(${pi})">
                 <i class="fa-solid ${open ? 'fa-chevron-down' : 'fa-chevron-right'}"></i>
                 <div><div class="ce-prob-title">${ceEsc(p.title || p.id)}</div>
-                <div class="ce-prob-meta">${ceEsc(p.source || '')} · ${ceEsc(p.topic || '')}${p.isKey ? ' · ★' : ''}${isDone ? ' · ✅ Thành thạo' : ''}</div></div>
+                <div class="ce-prob-meta">${ceEsc(p.source || '')} · ${ceEsc(p.topic || '')}${p.isKey ? ' · ★' : ''}${hasDiag ? ' · 🖼' : ''}${isDone ? ' · ✅ Thành thạo' : ''}${partialBadge}</div></div>
             </div>${body}</div>`;
     }).join('') + (rows.length > shown.length
         ? `<button class="btn-ghost btn-sm" style="margin:8px auto;display:block" onclick="ceMore()">Hiện thêm (${rows.length - shown.length})</button>` : '');
@@ -437,14 +529,21 @@ function ceRenderExam() {
         const sum = ceQuestionSum(qi);
         total += q.items.length ? CE_POINTS[qi] : 0;
         const bad = q.items.length && Math.abs(sum - CE_POINTS[qi]) > 0.001;
+        const diagFlags = ceResolveItemShowDiagram(q.items);
         const items = q.items.map((it, i) => {
             const p = ceFindProblem(it.srcId);
             const missing = !p;
+            const hasDiag = !missing && ceProblemHasDiagram(p);
+            const showDiag = diagFlags[i];
+            const diagBtn = hasDiag
+                ? `<button class="ce-mini ${showDiag ? 'ce-diag-on' : 'ce-diag-off'}" onclick="ceToggleDiagram(${qi},${i})" title="${showDiag ? 'Đang hiện hình minh họa (bấm để ẩn)' : 'Đang ẩn hình minh họa (bấm để hiện)'}"><i class="fa-regular fa-image"></i></button>`
+                : '';
             return `<div class="ce-item">
                 <div class="ce-item-main">
                     <div class="ce-item-title">${i + 1}. ${missing ? '<span style="color:#f87171">Bài không còn tồn tại</span>' : ceEsc(p.source || p.id)} — ${ceEsc(ceItemLabel(it))}</div>
                     <div class="ce-item-snip">${missing ? '' : ceEsc(ceSnippet(ceItemHTML(it, i + 1, 0), 110))}</div>
                 </div>
+                ${diagBtn}
                 <input class="ce-pts" type="text" value="${typeof it.pts === 'number' ? it.pts : ''}" placeholder="${cePointStr(pts[i])}"
                     title="Điểm (để trống = tự chia)" onchange="ceSetPts(${qi},${i},this.value)" />
                 <button class="ce-mini" onclick="ceMove(${qi},${i},-1)">↑</button>
@@ -484,6 +583,13 @@ function ceRender() {
         try {
             const savedHide = localStorage.getItem('hsg_ce_hide_done_v1');
             if (savedHide !== null) hideDoneEl.checked = savedHide === '1';
+        } catch (e) {}
+    }
+    const hideUsedEl = document.getElementById('ce-hide-used');
+    if (hideUsedEl) {
+        try {
+            const savedHideUsed = localStorage.getItem('hsg_ce_hide_used_v1');
+            hideUsedEl.checked = savedHideUsed === null ? true : savedHideUsed === '1';
         } catch (e) {}
     }
     ceRenderSaved();
