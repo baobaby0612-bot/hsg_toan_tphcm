@@ -277,7 +277,22 @@ function importProgressJSON(event) {
   reader.readAsText(file);
 }
 
+// Compute 6-topic HSG progress summary for StudyOS 2027 cross-app sync
+function computeHsgTopicSummary() {
+  if (typeof TOPICS === 'undefined' || typeof PROBLEMS === 'undefined') return null;
+  const topics = TOPICS.map((t) => {
+    const list = PROBLEMS.filter((p) => p.topic === t.id);
+    const done = list.filter((p) => problemStatus[p.id] === 'done').length;
+    const review = list.filter((p) => problemStatus[p.id] === 'review').length;
+    return { id: t.id, shortName: t.shortName, done, review, total: list.length };
+  });
+  const totalDone = PROBLEMS.filter((p) => problemStatus[p.id] === 'done').length;
+  const totalReview = PROBLEMS.filter((p) => problemStatus[p.id] === 'review').length;
+  return { totalDone, totalReview, totalProblems: PROBLEMS.length, topics };
+}
+
 // Expose bridge for js/sync.js (Firebase Cloud Sync)
+window.computeHsgTopicSummary = computeHsgTopicSummary;
 window.saveToLocalStorageFallback = saveToLocalStorageFallback;
 window.getSyncState = () => ({
   problemStatus: { ...problemStatus },
@@ -289,7 +304,8 @@ window.getSyncState = () => ({
   currentMockExamIds:
     typeof currentMockExam !== 'undefined' && Array.isArray(currentMockExam)
       ? currentMockExam.map((p) => p?.id || '')
-      : []
+      : [],
+  topicSummary: computeHsgTopicSummary()
 });
 
 window.applyRemoteSyncState = (data) => {

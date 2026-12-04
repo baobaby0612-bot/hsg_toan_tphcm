@@ -840,3 +840,364 @@ function markGeneratedExamAsReview() {
     window.triggerCloudSave();
 }
 
+// ================= SEND MOCK EXAM RESULT TO STUDYOS 2027 =================
+function hsgExpEscapeHtml(str) {
+    return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function getLocalISODateForStudyOS() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+}
+
+function encodeStudyOSUrlPayload(obj) {
+    const json = JSON.stringify(obj);
+    const bytes = new TextEncoder().encode(json);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function ensureHsgExportStudyOSModal() {
+    if (document.getElementById('hsg-export-studyos-modal')) return;
+
+    const style = document.createElement('style');
+    style.id = 'hsg-export-studyos-style';
+    style.textContent = `
+        #hsg-export-studyos-modal { z-index: 1200; }
+        #hsg-export-studyos-modal .modal-card { max-width: 680px; width: calc(100% - 20px); max-height: 92vh; display: flex; flex-direction: column; }
+        #hsg-export-studyos-modal .modal-body { overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+        .hsg-exp-grid { display: grid; grid-template-columns: 1fr 135px 110px; gap: 10px; }
+        .hsg-exp-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+        .hsg-exp-field label { font-size: 11.5px; color: #94a3b8; font-weight: 600; }
+        .hsg-exp-field input, .hsg-exp-field select, .hsg-exp-field textarea {
+            width: 100%; background: #0f1117; border: 1px solid rgba(148,163,184,0.22);
+            border-radius: 8px; padding: 7px 10px; color: #e2e8f0; font-size: 13px; box-sizing: border-box;
+        }
+        .hsg-exp-pending-bar {
+            display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+            padding: 9px 12px; border-radius: 10px; background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.28);
+        }
+        .hsg-exp-pending-bar label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #fde68a; cursor: pointer; }
+        .hsg-exp-est-wrap { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #cbd5e1; }
+        .hsg-exp-est-wrap input { width: 82px; background: #0f1117; border: 1px solid rgba(148,163,184,0.28); border-radius: 7px; padding: 4px 8px; color: #e2e8f0; }
+        .hsg-exp-score-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+        .hsg-exp-total-badge { font-family: 'JetBrains Mono', monospace; font-size: 14px; font-weight: 700; color: #38bdf8; }
+        .hsg-exp-q-list { display: flex; flex-direction: column; gap: 7px; }
+        .hsg-exp-q-row {
+            display: grid; grid-template-columns: 78px 72px 1fr; gap: 8px; align-items: center;
+            padding: 7px 9px; border-radius: 9px; background: rgba(15,23,42,0.6); border: 1px solid rgba(148,163,184,0.16);
+        }
+        .hsg-exp-q-label { font-size: 12.5px; font-weight: 700; color: #e2e8f0; line-height: 1.25; }
+        .hsg-exp-q-label small { display: block; font-size: 10.5px; font-weight: 500; color: #94a3b8; }
+        .hsg-exp-q-score {
+            width: 100%; background: #0f1117; border: 1px solid rgba(148,163,184,0.25);
+            border-radius: 7px; padding: 5px 7px; color: #e2e8f0; font-family: 'JetBrains Mono', monospace; font-size: 13px; text-align: center;
+        }
+        .hsg-exp-q-note {
+            width: 100%; background: #0f1117; border: 1px solid rgba(148,163,184,0.2);
+            border-radius: 7px; padding: 5px 8px; color: #e2e8f0; font-size: 12px;
+        }
+        .hsg-exp-mode-pill {
+            font-size: 11.5px; padding: 6px 10px; border-radius: 8px;
+            background: rgba(56,189,248,0.1); border: 1px solid rgba(56,189,248,0.28); color: #bae6fd;
+        }
+        @media (max-width: 640px) {
+            .hsg-exp-grid { grid-template-columns: 1fr 1fr; }
+            .hsg-exp-grid .hsg-exp-field:first-child { grid-column: 1 / -1; }
+            .hsg-exp-q-row { grid-template-columns: 72px 68px 1fr; gap: 6px; padding: 6px 7px; }
+        }
+    `;
+    document.head.appendChild(style);
+
+    const backdrop = document.createElement('div');
+    backdrop.id = 'hsg-export-studyos-modal';
+    backdrop.className = 'modal-backdrop hidden';
+    backdrop.innerHTML = `
+        <div class="modal-card">
+            <div class="modal-header">
+                <div>
+                    <h3><i class="fa-solid fa-paper-plane text-sky-400 mr-1"></i>Gửi kết quả sang StudyOS 2027</h3>
+                    <p class="modal-subtitle">Tự động đưa vào Bảng luyện đề (môn HSG Toán) &amp; Sổ tay lỗi sai</p>
+                </div>
+                <button type="button" onclick="closeSendExamToStudyOSModal()" class="btn-icon" aria-label="Đóng">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div class="modal-body">
+                <div id="hsg-exp-mode-pill" class="hsg-exp-mode-pill"></div>
+
+                <div class="hsg-exp-grid">
+                    <div class="hsg-exp-field">
+                        <label for="hsg-exp-name">Tên đề thi</label>
+                        <input id="hsg-exp-name" type="text" placeholder="Đề thi thử HSG TP.HCM số 01" />
+                    </div>
+                    <div class="hsg-exp-field">
+                        <label for="hsg-exp-date">Ngày làm</label>
+                        <input id="hsg-exp-date" type="date" />
+                    </div>
+                    <div class="hsg-exp-field">
+                        <label for="hsg-exp-duration">Thời gian (p)</label>
+                        <input id="hsg-exp-duration" type="number" min="1" max="300" value="120" />
+                    </div>
+                </div>
+
+                <div class="hsg-exp-pending-bar">
+                    <label>
+                        <input type="checkbox" id="hsg-exp-pending" onchange="toggleHsgExportPendingUI()" />
+                        <span>Chưa có điểm (Lưu Chờ chấm ở StudyOS)</span>
+                    </label>
+                    <div id="hsg-exp-est-wrap" class="hsg-exp-est-wrap hidden">
+                        <span>Tự ước lượng:</span>
+                        <input id="hsg-exp-est" type="number" min="0" max="20" step="0.25" placeholder="VD: 16.5" />
+                        <span>/ 20</span>
+                    </div>
+                </div>
+
+                <div id="hsg-exp-scoring-section">
+                    <div class="hsg-exp-score-head">
+                        <span style="font-size:12px;font-weight:700;color:#cbd5e1;">Bảng điểm 6 câu chuẩn TP.HCM (4-4-3-3-3-3)</span>
+                        <span id="hsg-exp-total-badge" class="hsg-exp-total-badge">20.00 / 20</span>
+                    </div>
+                    <div id="hsg-exp-q-list" class="hsg-exp-q-list"></div>
+                </div>
+
+                <div class="hsg-exp-field">
+                    <label for="hsg-exp-comment">Nhận xét chung / Kinh nghiệm rút ra</label>
+                    <textarea id="hsg-exp-comment" rows="2" placeholder="VD: Cần luyện thêm phần trình bày Câu 4 và kiểm soát thời gian Câu 1-2..."></textarea>
+                </div>
+
+                <div class="hsg-exp-field">
+                    <label for="hsg-exp-mark-status">Cập nhật trạng thái 6 bài toán trong đề này tại Ngân hàng đề</label>
+                    <select id="hsg-exp-mark-status">
+                        <option value="none">Giữ nguyên trạng thái hiện tại</option>
+                        <option value="review">Đánh dấu tất cả là "Cần xem lại"</option>
+                        <option value="done">Đánh dấu tất cả là "Đã làm (Thành thạo)"</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" onclick="closeSendExamToStudyOSModal()" class="btn-ghost btn-sm">Hủy</button>
+                <button type="button" id="btn-confirm-send-studyos" onclick="submitExamToStudyOS()" class="btn-primary btn-sm">
+                    <i class="fa-solid fa-paper-plane"></i> Gửi sang StudyOS
+                </button>
+            </div>
+        </div>
+    `;
+
+    backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) closeSendExamToStudyOSModal();
+    });
+    document.body.appendChild(backdrop);
+}
+
+function updateHsgExportTotalBadge() {
+    const rows = document.querySelectorAll('#hsg-exp-q-list .hsg-exp-q-row');
+    let sum = 0;
+    let max = 0;
+    rows.forEach((row) => {
+        const mx = Number(row.dataset.max || 3);
+        const inp = row.querySelector('.hsg-exp-q-score');
+        let val = Number(inp?.value);
+        if (isNaN(val) || val < 0) val = 0;
+        if (val > mx) val = mx;
+        sum += val;
+        max += mx;
+    });
+    const badge = document.getElementById('hsg-exp-total-badge');
+    if (badge) {
+        badge.textContent = `${sum.toFixed(2)} / ${max || 20}`;
+    }
+}
+
+function toggleHsgExportPendingUI() {
+    const isPending = Boolean(document.getElementById('hsg-exp-pending')?.checked);
+    document.getElementById('hsg-exp-est-wrap')?.classList.toggle('hidden', !isPending);
+    document.getElementById('hsg-exp-scoring-section')?.classList.toggle('hidden', isPending);
+}
+
+function openSendExamToStudyOSModal() {
+    if (!currentMockExam || currentMockExam.length === 0) {
+        showToast('Chưa có đề thi nào để gửi sang StudyOS!', 'warning');
+        return;
+    }
+    ensureHsgExportStudyOSModal();
+
+    const customName = window.customExamActive ? (document.getElementById('ce-name')?.value || '').trim() : '';
+    const code = String(Math.max(1, mockExamCounter || 1)).padStart(2, '0');
+    const defaultName = customName || `Đề thi thử HSG TP.HCM số ${code}`;
+
+    let defaultDuration = 120;
+    if (typeof timerSeconds === 'number' && timerSeconds >= 0 && timerSeconds < 7200) {
+        defaultDuration = Math.max(1, Math.round((7200 - timerSeconds) / 60));
+    }
+
+    document.getElementById('hsg-exp-name').value = defaultName;
+    document.getElementById('hsg-exp-date').value = getLocalISODateForStudyOS();
+    document.getElementById('hsg-exp-duration').value = String(defaultDuration);
+    document.getElementById('hsg-exp-pending').checked = false;
+    document.getElementById('hsg-exp-est').value = '';
+    document.getElementById('hsg-exp-comment').value = '';
+    document.getElementById('hsg-exp-mark-status').value = 'none';
+
+    const signedIn = typeof window.isHsgCloudSignedIn === 'function' && window.isHsgCloudSignedIn();
+    const modePill = document.getElementById('hsg-exp-mode-pill');
+    if (modePill) {
+        modePill.innerHTML = signedIn
+            ? '<i class="fa-solid fa-cloud-arrow-up mr-1"></i><strong>Đồng bộ đám mây đang bật:</strong> Kết quả sẽ đẩy trực tiếp sang hộp thư đồng bộ của StudyOS 2027.'
+            : '<i class="fa-solid fa-arrow-up-right-from-square mr-1"></i><strong>Chưa đăng nhập Google:</strong> Bấm gửi sẽ mở StudyOS 2027 kèm sẵn toàn bộ điểm &amp; ghi chú để bạn bấm Lưu.';
+    }
+
+    const qListEl = document.getElementById('hsg-exp-q-list');
+    qListEl.innerHTML = currentMockExam.map((prob, idx) => {
+        const mx = idx < 2 ? 4 : 3;
+        const topicId = prob?.topic || EXAM_SLOTS[idx]?.topicId || `cd${idx + 1}`;
+        const probTitle = (prob?.title || prob?.source || EXAM_SLOTS[idx]?.desc || '').replace(/\s+/g, ' ').trim().slice(0, 70);
+        const placeholder = `Câu ${idx + 1} (${topicId}): ${probTitle}`;
+        return `
+            <div class="hsg-exp-q-row" data-idx="${idx}" data-max="${mx}" data-topic="${hsgExpEscapeHtml(topicId)}" data-title="${hsgExpEscapeHtml(probTitle)}">
+                <div class="hsg-exp-q-label">
+                    Câu ${idx + 1}
+                    <small>${mx}.0đ · ${hsgExpEscapeHtml(topicId)}</small>
+                </div>
+                <input type="number" class="hsg-exp-q-score" min="0" max="${mx}" step="0.25" value="${mx}" oninput="updateHsgExportTotalBadge()" />
+                <input type="text" class="hsg-exp-q-note" placeholder="${hsgExpEscapeHtml(placeholder)}" />
+            </div>
+        `;
+    }).join('');
+
+    toggleHsgExportPendingUI();
+    updateHsgExportTotalBadge();
+    document.getElementById('hsg-export-studyos-modal').classList.remove('hidden');
+}
+
+function closeSendExamToStudyOSModal() {
+    document.getElementById('hsg-export-studyos-modal')?.classList.add('hidden');
+}
+
+function buildStudyOSExamPayload() {
+    const name = (document.getElementById('hsg-exp-name')?.value || '').trim() || `Đề thi thử HSG TP.HCM số ${String(Math.max(1, mockExamCounter || 1)).padStart(2, '0')}`;
+    const date = (document.getElementById('hsg-exp-date')?.value || '').trim() || getLocalISODateForStudyOS();
+    const duration = Math.max(1, Number(document.getElementById('hsg-exp-duration')?.value) || 120);
+    const pending = Boolean(document.getElementById('hsg-exp-pending')?.checked);
+    const rawEst = (document.getElementById('hsg-exp-est')?.value || '').trim();
+    const estimatedScore = (pending && rawEst !== '' && !isNaN(Number(rawEst))) ? Math.round(Number(rawEst) * 100) / 100 : null;
+    const comment = (document.getElementById('hsg-exp-comment')?.value || '').trim();
+
+    const rows = Array.from(document.querySelectorAll('#hsg-exp-q-list .hsg-exp-q-row'));
+    const questions = rows.map((row, i) => {
+        const mx = Number(row.dataset.max || (i < 2 ? 4 : 3));
+        const scoreInp = row.querySelector('.hsg-exp-q-score');
+        const noteInp = row.querySelector('.hsg-exp-q-note');
+        let sc = pending ? mx : Number(scoreInp?.value);
+        if (isNaN(sc) || sc < 0) sc = 0;
+        if (sc > mx) sc = mx;
+        sc = Math.round(sc * 100) / 100;
+        let note = (noteInp?.value || '').trim();
+        if (!pending && sc < mx && !note) {
+            const topicId = row.dataset.topic || `cd${i + 1}`;
+            const title = row.dataset.title || '';
+            note = title ? `Câu ${i + 1} (${topicId}): ${title}` : `Câu ${i + 1} (${topicId})`;
+        }
+        return { num: i + 1, max: mx, score: sc, note };
+    });
+
+    // Collect topic names for questions where points were lost (or all 6 topics if pending / full score)
+    const lostTopicIds = new Set();
+    if (!pending) {
+        rows.forEach((row, i) => {
+            const q = questions[i];
+            if (q && q.score < q.max && row.dataset.topic) {
+                lostTopicIds.add(row.dataset.topic);
+            }
+        });
+    }
+    const targetIds = lostTopicIds.size > 0
+        ? Array.from(lostTopicIds)
+        : Array.from(new Set(currentMockExam.map((p, idx) => p?.topic || EXAM_SLOTS[idx]?.topicId).filter(Boolean)));
+
+    const topicsStr = targetIds.map((tid) => {
+        const t = typeof TOPICS !== 'undefined' ? TOPICS.find((x) => x.id === tid) : null;
+        return t ? t.shortName.replace(/^\d+\.\s*/, '') : tid;
+    }).join(', ');
+
+    return {
+        inboxId: 'hsgexp_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+        createdAt: Date.now(),
+        name,
+        date,
+        duration,
+        pending,
+        estimatedScore,
+        questions,
+        topics: topicsStr,
+        comment
+    };
+}
+
+async function submitExamToStudyOS() {
+    const btn = document.getElementById('btn-confirm-send-studyos');
+    const payload = buildStudyOSExamPayload();
+    const markStatus = document.getElementById('hsg-exp-mark-status')?.value || 'none';
+
+    if (markStatus === 'done' || markStatus === 'review') {
+        currentMockExam.forEach((p) => {
+            if (p && p.id) problemStatus[p.id] = markStatus;
+        });
+        if (typeof updateProgressUI === 'function') updateProgressUI();
+        if (typeof renderTopicSidebar === 'function') renderTopicSidebar();
+        if (typeof renderProblems === 'function') renderProblems();
+        if (typeof window.triggerCloudSave === 'function') window.triggerCloudSave();
+    }
+
+    const signedIn = typeof window.isHsgCloudSignedIn === 'function' && window.isHsgCloudSignedIn();
+    if (signedIn && typeof window.pushExamToStudyOSInbox === 'function') {
+        try {
+            if (btn) btn.disabled = true;
+            await window.pushExamToStudyOSInbox(payload);
+            closeSendExamToStudyOSModal();
+            showToast('Đã gửi đề sang StudyOS 2027!', 'success');
+            return;
+        } catch (err) {
+            console.error('pushExamToStudyOSInbox error:', err);
+            showToast('Không đẩy được lên Cloud, chuyển sang mở trực tiếp StudyOS...', 'warning');
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+
+    // Fallback via URL ?quickAdd=exam&data=...
+    const urlPayload = {
+        name: payload.name,
+        date: payload.date,
+        duration: payload.duration,
+        pending: payload.pending,
+        estimatedScore: payload.estimatedScore,
+        questions: payload.questions,
+        topics: payload.topics,
+        comment: payload.comment
+    };
+    const encoded = encodeStudyOSUrlPayload(urlPayload);
+    const baseUrl = window.STUDYOS_TARGET_URL || 'https://baobaby0612-bot.github.io/studyos-2027/';
+    const destUrl = `${baseUrl}?quickAdd=exam&data=${encodeURIComponent(encoded)}`;
+    window.open(destUrl, '_blank', 'noopener,noreferrer');
+    closeSendExamToStudyOSModal();
+    showToast('Đã mở StudyOS 2027 kèm sẵn kết quả đề thi!', 'info');
+}
+
+window.openSendExamToStudyOSModal = openSendExamToStudyOSModal;
+window.closeSendExamToStudyOSModal = closeSendExamToStudyOSModal;
+window.toggleHsgExportPendingUI = toggleHsgExportPendingUI;
+window.updateHsgExportTotalBadge = updateHsgExportTotalBadge;
+window.buildStudyOSExamPayload = buildStudyOSExamPayload;
+window.submitExamToStudyOS = submitExamToStudyOS;
+
+

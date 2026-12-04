@@ -152,10 +152,39 @@ function buildProgressPayload(state) {
     mockExamCounter: state.mockExamCounter || 0,
     customExamsJson: state.customExamsJson || '[]',
     currentMockExamIds: state.currentMockExamIds || [],
+    topicSummary: state.topicSummary || null,
     updatedAt: Date.now(),
     clientId: CLIENT_ID
   };
 }
+
+// ================= CROSS-APP BRIDGE TO STUDYOS 2027 (hsg_exam_inbox) =================
+window.isHsgCloudSignedIn = () => Boolean(currentUser && db);
+
+window.pushExamToStudyOSInbox = async (examItem) => {
+  if (!currentUser || !db) {
+    throw new Error('Chưa đăng nhập Google Cloud Sync');
+  }
+  const ref = getUserDocRef('hsg_exam_inbox');
+  let items = [];
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists() && Array.isArray(snap.data()?.items)) {
+      items = snap.data().items;
+    }
+  } catch (err) {
+    console.warn('Read hsg_exam_inbox warning:', err);
+  }
+  const filtered = items.filter((it) => it && it.inboxId && it.inboxId !== examItem.inboxId);
+  filtered.push(examItem);
+  const trimmed = filtered.slice(-20);
+  await setDoc(ref, {
+    items: trimmed,
+    updatedAt: Date.now(),
+    clientId: CLIENT_ID
+  });
+  return true;
+};
 
 function buildCustomProblemsPayload(state) {
   let list = Array.isArray(state.customProblems) ? state.customProblems : [];

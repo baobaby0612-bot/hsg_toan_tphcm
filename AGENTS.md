@@ -25,7 +25,7 @@ Trang web Ngân hàng 130+ bài toán chọn lọc ôn thi Học sinh giỏi To�
   - `hsg_gemini_api_key`: Gemini API key do người dùng tự lưu trên máy (tuyệt đối không sync/commit).
 - **Đồng bộ đám mây (Firebase Auth Google + Firestore)**:
   - Đường dẫn Firestore: `users/{uid}/studyos/{section}` (dùng chung collection với `studyos-2027`).
-  - Các document của app HSG Toán: `hsg_progress`, `hsg_custom_problems`, `hsg_diagrams`.
+  - Các document của app HSG Toán: `hsg_progress` (kèm `topicSummary` 6 chuyên đề), `hsg_custom_problems`, `hsg_diagrams`, và hộp thư trung gian `hsg_exam_inbox` (đẩy kết quả đề thi thử sang StudyOS 2027).
 - **Triển khai**: GitHub Pages phục vụ trực tiếp từ nhánh `main`. Phải tăng `?v=N` trong `index.html` mỗi khi sửa CSS hoặc JS.
 
 ---
@@ -36,13 +36,13 @@ Trang web Ngân hàng 130+ bài toán chọn lọc ôn thi Học sinh giỏi To�
 |---|---|---|
 | Giao diện chính & Modals | `index.html` | Sidebar StudyOS shell (countdown 27/01/2027, tiến độ, 6 chuyên đề, bộ lọc, Cloud Sync, sao lưu JSON), modal chi tiết bài toán, modal tạo đề thi thử (`exam-generator-modal`), modal tự soạn đề, trình nhập đề, sửa hình vẽ, soi PDF nguồn. |
 | Dữ liệu 6 chuyên đề & Ngân hàng đề | `js/data-problems.js`, `js/data-diagrams.js` | Mảng `TOPICS` (`cd1`–`cd6`), mảng `PROBLEMS`, và dữ liệu SVG hình minh họa gốc. |
-| Lưu trữ & Cầu nối Sync | `js/storage.js` | Quản lý `problemStatus`, `problemNotes`, `diagramOverrides`, xuất/nhập JSON, expose `window.getSyncState()`, `window.applyRemoteSyncState()`, `window.triggerCloudSave()`. |
+| Lưu trữ & Cầu nối Sync | `js/storage.js` | Quản lý `problemStatus`, `problemNotes`, `diagramOverrides`, xuất/nhập JSON, tính `computeHsgTopicSummary()`, expose `window.getSyncState()`, `window.applyRemoteSyncState()`, `window.triggerCloudSave()`. |
 | Logic giao diện & Công thức toán | `js/app.js` | Render KaTeX (`renderAllMath`), sidebar, danh sách bài toán, bộ lọc điểm yếu, đồng hồ 120 phút, modal ghi chú. |
-| Tạo đề thi thử & Xuất PDF Vector | `js/mock-exam.js` | Chọn 6 câu đủ 6 chuyên đề (`EXAM_SLOTS`), đổi lẻ từng câu, zoom/fit trang A4, xuất PDF vector qua cửa sổ in (`css/exam-print.css`), đánh dấu đã làm xong (`markGeneratedExamAsReview`). |
+| Tạo đề thi thử & Xuất PDF Vector | `js/mock-exam.js` | Chọn 6 câu đủ 6 chuyên đề (`EXAM_SLOTS`), đổi lẻ từng câu, zoom/fit trang A4, xuất PDF vector qua cửa sổ in (`css/exam-print.css`), đánh dấu đã làm xong (`markGeneratedExamAsReview`), mini-modal **Gửi kết quả sang StudyOS 2027** (`openSendExamToStudyOSModal`, đẩy `hsg_exam_inbox` hoặc fallback URL `?quickAdd=exam`). |
 | Trình tự soạn đề thủ công | `js/custom-exam.js` | Tách câu thành từng phần/ý nhỏ (`parseProblemParts`), chia điểm tự động theo thang `4-4-3-3-3-3`, nạp vào khung đề thi thử. |
 | Trình nhập đề thông minh | `js/importer.js` | Master prompt cho Gemini, dán JSON kiểm tra trùng lặp toán học (`computeSimilarity`), quản lý bài tự thêm (`customProblems`). |
 | Quản lý hình minh họa | `js/diagrams-modal.js` | Dán ảnh (`Ctrl+V` / Snipping Tool) hoặc chỉnh SVG minh họa cho bài toán. |
-| Đồng bộ Firebase & Mobile Drawer | `js/sync.js` | Đăng nhập Google, sync 2 chiều 3 doc Firestore (`hsg_progress`, `hsg_custom_problems`, `hsg_diagrams`), xử lý nút menu mobile. |
+| Đồng bộ Firebase & Mobile Drawer | `js/sync.js` | Đăng nhập Google, sync 2 chiều 3 doc Firestore (`hsg_progress` kèm `topicSummary`, `hsg_custom_problems`, `hsg_diagrams`), expose `isHsgCloudSignedIn()` & `pushExamToStudyOSInbox()` ghi vào `hsg_exam_inbox`, xử lý nút menu mobile. |
 | Stylesheets | `css/style.css`, `css/exam-print.css`, `css/mobile.css` | Giao diện dark đồng bộ StudyOS, định dạng trang in A4 PDF vector, responsive mobile. |
 | PWA Metadata | `manifest.json` | Cấu hình PWA cho HSG Toán TP.HCM. |
 
