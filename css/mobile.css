@@ -59,6 +59,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.sync-error-detail {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--sub-hsg);
+  background: var(--sub-hsg-bg);
+  border: 1px solid rgba(242, 139, 130, 0.35);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  word-break: break-word;
+}
 
 /* ===================== MOBILE CONTROLS (HIDDEN ON DESKTOP) ===================== */
 .mobile-menu-fab,

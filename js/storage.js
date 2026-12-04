@@ -312,21 +312,65 @@ window.applyRemoteSyncState = (data) => {
   if (!data || typeof data !== 'object') return;
 
   if (Array.isArray(data.customProblems) && typeof customProblems !== 'undefined') {
-    data.customProblems.forEach((cp) => {
-      if (!cp || !cp.id) return;
-      if (!customProblems.some((x) => x.id === cp.id)) {
-        customProblems.push(cp);
+    let customListChanged = false;
+    data.customProblems.forEach((rawCp) => {
+      if (!rawCp || !rawCp.id) return;
+      const cp = { ...rawCp };
+      if (typeof cp.diagram === 'string' && cp.diagram) {
+        const d = cp.diagram.trim();
+        if (d.startsWith('data:image') || d.startsWith('http')) {
+          if (!cp.diagramImg) cp.diagramImg = d;
+          cp.diagram = '';
+        } else if (d.includes('<svg')) {
+          if (!cp.diagramSVG) cp.diagramSVG = d;
+          cp.diagram = '';
+        } else if (d === cp.diagramImg || d === cp.diagramSVG) {
+          cp.diagram = '';
+        }
       }
-      if (!PROBLEMS.some((x) => x.id === cp.id)) {
-        PROBLEMS.push(cp);
+
+      const localIdx = customProblems.findIndex((x) => x.id === cp.id);
+      if (localIdx < 0) {
+        customProblems.push(cp);
+        customListChanged = true;
+      } else {
+        const prev = customProblems[localIdx];
+        const merged = { ...prev, ...cp };
+        if (!cp.diagramCleared) {
+          if (!cp.diagramImg && prev.diagramImg) merged.diagramImg = prev.diagramImg;
+          if (!cp.diagramSVG && prev.diagramSVG) merged.diagramSVG = prev.diagramSVG;
+        }
+        customProblems[localIdx] = merged;
+        customListChanged = true;
+      }
+
+      const targetCp = customProblems.find((x) => x.id === cp.id) || cp;
+      const bankIdx = PROBLEMS.findIndex((x) => x.id === cp.id);
+      if (bankIdx < 0) {
+        PROBLEMS.push(targetCp);
+      } else {
+        PROBLEMS[bankIdx] = targetCp;
       }
     });
-    if (typeof saveCustomProblems === 'function') saveCustomProblems();
+    if (customListChanged && typeof saveCustomProblems === 'function') saveCustomProblems();
   }
 
   if (data.diagramOverrides && typeof data.diagramOverrides === 'object') {
-    Object.assign(diagramOverrides, data.diagramOverrides);
-    saveDiagramOverrides();
+    let diagChanged = false;
+    Object.keys(data.diagramOverrides).forEach((k) => {
+      if (!k) return;
+      const val = data.diagramOverrides[k];
+      if (!val || typeof val !== 'object') return;
+      const prev = diagramOverrides[k];
+      const merged = { ...val };
+      if (!val.diagramCleared && prev && typeof prev === 'object') {
+        if (!val.diagramImg && prev.diagramImg) merged.diagramImg = prev.diagramImg;
+        if (!val.diagramSVG && prev.diagramSVG) merged.diagramSVG = prev.diagramSVG;
+      }
+      diagramOverrides[k] = merged;
+      diagChanged = true;
+    });
+    if (diagChanged) saveDiagramOverrides();
   }
 
   if (data.problemStatus && typeof data.problemStatus === 'object') {

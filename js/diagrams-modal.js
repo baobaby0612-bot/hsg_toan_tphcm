@@ -26,7 +26,7 @@ function compressImageFile(file, callback) {
             const canvas = document.createElement('canvas');
             let w = img.width;
             let h = img.height;
-            const maxDim = 850;
+            const maxDim = 800;
             if (w > maxDim || h > maxDim) {
                 if (w > h) {
                     h = Math.round((h * maxDim) / w);
@@ -39,8 +39,10 @@ function compressImageFile(file, callback) {
             canvas.width = w;
             canvas.height = h;
             const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h);
             ctx.drawImage(img, 0, 0, w, h);
-            const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.88);
+            const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.80);
             const sizeKb = Math.round(compressedDataUrl.length * 3 / 4 / 1024);
             callback(compressedDataUrl, `${w}×${h} px, ~${sizeKb} KB`);
         };
@@ -267,7 +269,7 @@ function commitSingleCandidate(index) {
         hint: cand.hint,
         diagramSVG: cand.diagramSVG || '',
         diagramImg: cand.diagramImg || '',
-        diagram: cand.diagram || ''
+        diagram: (!cand.diagramImg && !cand.diagramSVG && cand.diagram && !cand.diagram.startsWith('data:') && !cand.diagram.includes('<svg')) ? cand.diagram : ''
     };
 
     if (!PROBLEMS.some(x => x.id === cleanProblem.id)) {
@@ -416,7 +418,7 @@ function saveDiagramModalChanges() {
         if (cand) {
             cand.diagramImg = tempEditingDiagramImg;
             cand.diagramSVG = tempEditingDiagramSVG;
-            cand.diagram = tempEditingDiagramImg || tempEditingDiagramSVG;
+            cand.diagram = '';
             renderPastedPreviewCards();
             showToast("Đã lưu hình minh họa cho bài xem trước!");
         }
@@ -424,25 +426,38 @@ function saveDiagramModalChanges() {
         const id = activeDiagramTarget.id;
         const p = PROBLEMS.find(x => x.id === id);
         if (p) {
+            const cp = (typeof customProblems !== 'undefined' && Array.isArray(customProblems))
+                ? customProblems.find(x => x.id === id)
+                : null;
+            const isCleared = !tempEditingDiagramImg && !tempEditingDiagramSVG;
+
             p.diagramImg = tempEditingDiagramImg;
             p.diagramSVG = tempEditingDiagramSVG;
-            p.diagram = tempEditingDiagramImg || tempEditingDiagramSVG;
+            if (cp || (typeof p.diagram === 'string' && (p.diagram.startsWith('data:') || p.diagram.startsWith('http') || p.diagram.includes('<svg')))) {
+                p.diagram = '';
+            }
+            p.diagramCleared = isCleared;
 
-            diagramOverrides[id] = {
-                diagramImg: tempEditingDiagramImg,
-                diagramSVG: tempEditingDiagramSVG,
-                diagramCleared: !tempEditingDiagramImg && !tempEditingDiagramSVG
-            };
-            saveDiagramOverrides();
-            if (typeof window.triggerCloudSave === 'function') window.triggerCloudSave(); else markProgressDirty();
-
-            const cp = customProblems.find(x => x.id === id);
             if (cp) {
                 cp.diagramImg = tempEditingDiagramImg;
                 cp.diagramSVG = tempEditingDiagramSVG;
-                cp.diagram = tempEditingDiagramImg || tempEditingDiagramSVG;
+                cp.diagram = '';
+                cp.diagramCleared = isCleared;
                 saveCustomProblems();
+                if (diagramOverrides && diagramOverrides[id]) {
+                    delete diagramOverrides[id];
+                    saveDiagramOverrides();
+                }
+            } else {
+                diagramOverrides[id] = {
+                    diagramImg: tempEditingDiagramImg,
+                    diagramSVG: tempEditingDiagramSVG,
+                    diagramCleared: isCleared
+                };
+                saveDiagramOverrides();
             }
+
+            if (typeof window.triggerCloudSave === 'function') window.triggerCloudSave(); else markProgressDirty();
 
             renderProblems();
 
@@ -535,7 +550,7 @@ function handleCandidateDirectUpload(idx, event) {
         if (pastedCandidates && pastedCandidates[idx]) {
             pastedCandidates[idx].diagramImg = dataUrl;
             pastedCandidates[idx].diagramSVG = '';
-            pastedCandidates[idx].diagram = dataUrl;
+            pastedCandidates[idx].diagram = '';
             pastedCandidates[idx].needsDiagram = true;
             renderPastedPreviewCards();
             showToast(`📸 Đã chèn ảnh minh họa cho bài #${idx+1} (${info})!`, "success");
@@ -558,7 +573,7 @@ async function pasteImageFromClipboardForCandidate(idx) {
                         if (pastedCandidates[idx]) {
                             pastedCandidates[idx].diagramImg = dataUrl;
                             pastedCandidates[idx].diagramSVG = '';
-                            pastedCandidates[idx].diagram = dataUrl;
+                            pastedCandidates[idx].diagram = '';
                             pastedCandidates[idx].needsDiagram = true;
                             renderPastedPreviewCards();
                             showToast(`📸 Đã dán ảnh Snipping Tool vào bài #${idx+1} (${info})!`, "success");
@@ -604,7 +619,7 @@ function handleCandDrop(event, idx) {
                 if (pastedCandidates && pastedCandidates[idx]) {
                     pastedCandidates[idx].diagramImg = dataUrl;
                     pastedCandidates[idx].diagramSVG = '';
-                    pastedCandidates[idx].diagram = dataUrl;
+                    pastedCandidates[idx].diagram = '';
                     pastedCandidates[idx].needsDiagram = true;
                     renderPastedPreviewCards();
                     showToast(`📸 Đã thả và chèn ảnh vào bài #${idx+1} (${info})!`, "success");
@@ -669,7 +684,7 @@ document.addEventListener('paste', function(e) {
                     compressImageFile(file, (dataUrl, info) => {
                         cand.diagramImg = dataUrl;
                         cand.diagramSVG = '';
-                        cand.diagram = dataUrl;
+                        cand.diagram = '';
                         cand.needsDiagram = true;
                         renderPastedPreviewCards();
                         showToast(`📸 Đã dán ảnh Snipping Tool vào bài #${targetIdx+1}: "${cand.title}" (${info})!`, "success");

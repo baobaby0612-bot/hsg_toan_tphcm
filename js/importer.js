@@ -971,6 +971,10 @@ function previewPastedProblems() {
 
             const needsDiag = item.needsDiagram !== undefined && item.needsDiagram !== null ? Boolean(item.needsDiagram) : detectIfProblemNeedsDiagram({ topic: topicId, title: candTitle, problem: candProblem, subtopic: item.subtopic });
 
+            const diagSVG = item.diagramSVG || (item.diagram && item.diagram.includes('<svg') ? item.diagram : '');
+            const diagImg = item.diagramImg || (item.diagram && (item.diagram.startsWith('http') || item.diagram.startsWith('data:image')) ? item.diagram : '');
+            const diagKey = (!diagImg && !diagSVG && item.diagram && !item.diagram.startsWith('data:') && !item.diagram.includes('<svg')) ? item.diagram : '';
+
             return {
                 id: item.id || `custom_${Date.now()}_${idx}`,
                 topic: topicId,
@@ -991,9 +995,9 @@ function previewPastedProblems() {
                 diagramNote: item.diagramNote || (needsDiag ? 'Bài toán có yếu tố hình học / đồ thị.' : 'Bài thuần đại số/giải tích.'),
                 problem: candProblem,
                 hint: item.hint || '',
-                diagramSVG: item.diagramSVG || (item.diagram && item.diagram.includes('<svg') ? item.diagram : ''),
-                diagramImg: item.diagramImg || (item.diagram && (item.diagram.startsWith('http') || item.diagram.startsWith('data:image')) ? item.diagram : ''),
-                diagram: item.diagram || '',
+                diagramSVG: diagSVG,
+                diagramImg: diagImg,
+                diagram: diagKey,
                 duplicateInfo: dupInfo
             };
         });
@@ -1058,7 +1062,7 @@ function commitPastedProblems() {
             hint: cand.hint,
             diagramSVG: cand.diagramSVG || '',
             diagramImg: cand.diagramImg || '',
-            diagram: cand.diagram || ''
+            diagram: (!cand.diagramImg && !cand.diagramSVG && cand.diagram && !cand.diagram.startsWith('data:') && !cand.diagram.includes('<svg')) ? cand.diagram : ''
         };
         if (!PROBLEMS.some(x => x.id === cleanProblem.id)) {
             PROBLEMS.push(cleanProblem);
@@ -1281,11 +1285,31 @@ function loadCustomProblems() {
         if (raw) {
             customProblems = JSON.parse(raw);
             if (Array.isArray(customProblems)) {
+                let migrated = false;
                 customProblems.forEach(cp => {
+                    if (!cp || typeof cp !== 'object') return;
+                    if (typeof cp.diagram === 'string' && cp.diagram) {
+                        const d = cp.diagram.trim();
+                        if (d.startsWith('data:image') || d.startsWith('http')) {
+                            if (!cp.diagramImg) cp.diagramImg = d;
+                            cp.diagram = '';
+                            migrated = true;
+                        } else if (d.includes('<svg')) {
+                            if (!cp.diagramSVG) cp.diagramSVG = d;
+                            cp.diagram = '';
+                            migrated = true;
+                        } else if (d === cp.diagramImg || d === cp.diagramSVG) {
+                            cp.diagram = '';
+                            migrated = true;
+                        }
+                    }
                     if (!PROBLEMS.some(p => p.id === cp.id)) {
                         PROBLEMS.push(cp);
                     }
                 });
+                if (migrated) {
+                    saveCustomProblems();
+                }
             }
         }
     } catch (e) {
