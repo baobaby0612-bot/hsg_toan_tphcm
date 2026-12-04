@@ -189,8 +189,13 @@
   .filter-controls {
     width: 100%;
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 8px;
+  }
+
+  .filter-controls select {
+    width: 100%;
+    min-width: 0;
   }
 
   .problem-card {
