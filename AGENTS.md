@@ -99,4 +99,4 @@ Trang web Ngân hàng 130+ bài toán chọn lọc ôn thi Học sinh giỏi To�
 
 - **Git/GitHub tự động hoàn toàn**: Chủ dự án không biết dùng GitHub — mọi thao tác branch, commit, merge và push lên `origin/main` đều do AI tự động thực hiện trọn gói.
 - **Tự học và ghi nhớ quy tắc**: Khi đang làm việc mà chủ dự án yêu cầu chỉnh sửa hoặc dặn lưu ý mới, AI tự động cập nhật lại vào `AGENTS.md`.
-- **Liên kết chặt chẽ với StudyOS 2027**: Trang này cần đồng bộ tiến độ 6 chuyên đề (`topicSummary` trong `hsg_progress`) và hỗ trợ gửi nhanh kết quả đề thi thử sang Bảng luyện đề của `studyos-2027`.
+- **Liên kết chặt chẽ với StudyOS 2027**: Trang này cần đồng bộ tiến độ 6 chuyên đề (`topicSummary` trong `hsg_progress`) và hỗ trợ gửi nhanh kết quả đề thi thử sang Bảng luyện đề của `studyos-2027` (chi tiết kỹ thuật xem tại `../studyos-2027/docs/plans/phase-5-hsg-cross-app-sync.md`).
