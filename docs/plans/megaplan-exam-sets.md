@@ -145,7 +145,7 @@ Lưu mảng các đối tượng `ExamSet`:
 | Phase | Tài liệu chi tiết | Nội dung chính | Trạng thái |
 |---|---|---|---|
 | **Phase 1** | [`phase-1-exam-sets-foundation.md`](./phase-1-exam-sets-foundation.md) | Store (`hsg_exam_sets_v1`), IndexedDB (`hsg_exam_sets_pdf_db_v1`), Sync Firestore (`hsg_exam_sets`), chuyển view Sidebar & UI Kho Bộ Đề Riêng | Hoàn thành |
-| **Phase 2** | [`phase-2-pdf-splitter-wizard.md`](./phase-2-pdf-splitter-wizard.md) | Trình tách PDF thông minh (`PDF.js` auto-detect `Đề N` / `Đáp án`), lưới thumbnail lười (lazy), công cụ cho PDF Scan, flow gắn lại PDF gốc | Chờ triển khai |
+| **Phase 2** | [`phase-2-pdf-splitter-wizard.md`](./phase-2-pdf-splitter-wizard.md) | Trình tách PDF thông minh (`PDF.js` auto-detect `Đề N` / `Đáp án`), lưới thumbnail lười (lazy), công cụ cho PDF Scan, flow gắn lại PDF gốc | Hoàn thành |
 | **Phase 3** | [`phase-3-exam-viewer-batch-print.md`](./phase-3-exam-viewer-batch-print.md) | Trình xem Đề/Đáp án, cắt & tải/in PDF lẻ chỉ riêng Đề (`pdf-lib`), gộp nhiều đề kèm **tự chèn trang trắng in 2 mặt**, cầu nối StudyOS 2027 | Chờ triển khai |
 | **Phase 4** | [`phase-4-katex-exam-import-hybrid.md`](./phase-4-katex-exam-import-hybrid.md) | Chế độ Hybrid: Prompt Gemini & nhập JSON trọn đề KaTeX 6 câu + lời giải, dán ảnh hình vẽ, xem & in PDF Vector đơn/gộp | Chờ triển khai |
 | **Phase 5** | [`phase-5-full-qa-stabilization.md`](./phase-5-full-qa-stabilization.md) | **(Bắt buộc)** Kiểm thử tổng toàn diện tự động + thực tế (PDF 30 đề tổng hợp, scan fallback, in 2 mặt chèn trang trắng, KaTeX, Sync, Mobile, Hồi quy) & sửa triệt để lỗi | Chờ triển khai |

@@ -1,6 +1,6 @@
 /* ============================================================================
    HSG Toán 12 TP.HCM — Kho Bộ Đề Riêng UI & Workspace Switcher
-   (Phase 1 Foundation — Ready for Phase 2 PDF Splitter, Phase 3 Viewer, Phase 4 KaTeX)
+   (Phase 1 Foundation + Phase 2 PDF Splitter Integration)
 ============================================================================ */
 
 let esSearchQuery = '';
@@ -306,6 +306,13 @@ function renderExamSetsWorkspace() {
           <button type="button" onclick="esPickRandomExam('${esEsc(activeSet.id)}')" class="btn-primary btn-sm btn-emerald" ${stats.total === 0 ? 'disabled' : ''}>
             <i class="fa-solid fa-dice"></i> Bốc ngẫu nhiên 1 đề chưa làm
           </button>
+          ${
+            hasPdfMeta || activeSet.exams.some((e) => e.type === 'pdf')
+              ? `<button type="button" onclick="esTriggerEditSplit('${esEsc(activeSet.id)}')" class="btn-ghost btn-sm sky-outline" title="Chỉnh lại ranh giới trang Đề & Đáp án (giữ nguyên điểm & tiến độ)">
+                   <i class="fa-solid fa-sliders"></i> Chỉnh mốc trang
+                 </button>`
+              : ''
+          }
           <button type="button" onclick="esOpenAddExamModal('${esEsc(activeSet.id)}')" class="btn-ghost btn-sm accent-outline">
             <i class="fa-solid fa-plus"></i> Thêm đề lẻ
           </button>
@@ -450,7 +457,7 @@ function renderExamSetsListOnly() {
       <div class="empty-state">
         <i class="fa-regular fa-file-lines text-slate-500" style="font-size:22px;"></i>
         <p class="text-sm font-medium">Bộ đề "${esEsc(activeSet.name)}" chưa có đề nào.</p>
-        <p class="text-xs text-slate-400">Bấm <strong>"+ Thêm đề lẻ"</strong> để thêm đề ngay, hoặc dùng <strong>"+ Tách PDF bộ đề"</strong> (Phase 2) / <strong>"+ Nhập đề KaTeX"</strong> (Phase 4).</p>
+        <p class="text-xs text-slate-400">Bấm <strong>"+ Thêm đề lẻ"</strong> để thêm đề ngay, dùng <strong>"+ Tách PDF bộ đề"</strong> để tách tự động, hoặc <strong>"+ Nhập đề KaTeX"</strong> (Phase 4).</p>
         <div class="flex flex-wrap gap-2 justify-center mt-2">
           <button type="button" onclick="esOpenAddExamModal('${esEsc(activeSet.id)}')" class="btn-primary btn-sm">
             <i class="fa-solid fa-plus"></i> Thêm đề lẻ đầu tiên
@@ -1008,6 +1015,14 @@ function esTriggerReattachPdf(setId) {
   }
 }
 
+function esTriggerEditSplit(setId) {
+  if (typeof window.openEditPdfSplitModal === 'function') {
+    window.openEditPdfSplitModal(setId);
+  } else {
+    esNotify('Trình chỉnh mốc trang đang được tải...', 'info');
+  }
+}
+
 function esOpenExamViewer(setId, examId) {
   if (typeof window.openExamSetViewer === 'function') {
     window.openExamSetViewer(setId, examId);
@@ -1065,6 +1080,7 @@ window.esCloseQuickModal = esCloseQuickModal;
 window.esTriggerPdfSplitter = esTriggerPdfSplitter;
 window.esTriggerKatexImport = esTriggerKatexImport;
 window.esTriggerReattachPdf = esTriggerReattachPdf;
+window.esTriggerEditSplit = esTriggerEditSplit;
 window.esOpenExamViewer = esOpenExamViewer;
 window.esExportSingleExamPdf = esExportSingleExamPdf;
 window.esGetSelectedExamIds = () => new Set(esSelectedExamIds);

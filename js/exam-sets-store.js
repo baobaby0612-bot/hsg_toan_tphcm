@@ -402,6 +402,76 @@ function createExamSet({ id, name, description = '', mode = 'pdf', pdfMeta = nul
   return normalized;
 }
 
+function updatePdfSplitExamSet(setId, { name, description, pdfMeta, exams = [] } = {}) {
+  const existing = window.examSets.find((s) => s.id === setId && !s.deleted);
+  if (!existing) {
+    return createExamSet({ id: setId, name, description, mode: 'pdf', pdfMeta, exams });
+  }
+
+  const now = Date.now();
+  const oldBlobId = existing.pdfMeta && existing.pdfMeta.blobId ? existing.pdfMeta.blobId : '';
+  const katexExams = Array.isArray(existing.exams)
+    ? existing.exams.filter((e) => e && e.type === 'katex')
+    : [];
+
+  const mergedExams = [...exams, ...katexExams].map((ex, idx) =>
+    normalizeExamItem(ex, idx + 1)
+  );
+  mergedExams.sort((a, b) => a.order - b.order);
+
+  const hasPdf = mergedExams.some((e) => e.type === 'pdf');
+  const hasKatex = mergedExams.some((e) => e.type === 'katex');
+  const nextMode = hasPdf && hasKatex ? 'hybrid' : hasKatex ? 'katex' : 'pdf';
+
+  const updated = normalizeExamSet({
+    ...existing,
+    name: typeof name === 'string' && name.trim() ? name.trim() : existing.name,
+    description: typeof description === 'string' ? description.trim() : existing.description,
+    mode: nextMode,
+    pdfMeta: pdfMeta || existing.pdfMeta,
+    deleted: false,
+    deletedAt: null,
+    createdAt: existing.createdAt || now,
+    updatedAt: now,
+    exams: mergedExams
+  });
+
+  const idx = window.examSets.findIndex((s) => s.id === setId);
+  if (idx >= 0) window.examSets[idx] = updated;
+  window.activeExamSetId = updated.id;
+  saveExamSets();
+
+  const newBlobId = updated.pdfMeta && updated.pdfMeta.blobId ? updated.pdfMeta.blobId : '';
+  if (oldBlobId && oldBlobId !== newBlobId && window.HsgPdfBlobStore) {
+    const stillUsed = getVisibleExamSets().some(
+      (other) =>
+        (other.pdfMeta && other.pdfMeta.blobId === oldBlobId) ||
+        other.exams.some((ex) => ex.pdfBlobId === oldBlobId)
+    );
+    if (!stillUsed) {
+      window.HsgPdfBlobStore.deleteBlob(oldBlobId);
+    }
+  }
+
+  return updated;
+}
+
+function updateExamSetPdfMeta(setId, pdfMeta) {
+  const set = window.examSets.find((s) => s.id === setId && !s.deleted);
+  if (!set) return null;
+  set.pdfMeta = esNormalizePdfMeta(pdfMeta);
+  if (set.pdfMeta && set.pdfMeta.blobId) {
+    set.exams.forEach((ex) => {
+      if (ex.type === 'pdf' && !ex.pdfBlobId) {
+        ex.pdfBlobId = set.pdfMeta.blobId;
+      }
+    });
+  }
+  set.updatedAt = Date.now();
+  saveExamSets();
+  return set;
+}
+
 function renameExamSet(setId, newName, newDesc) {
   const set = window.examSets.find((s) => s.id === setId && !s.deleted);
   if (!set) return null;
@@ -687,6 +757,8 @@ window.getVisibleExamSets = getVisibleExamSets;
 window.getActiveExamSet = getActiveExamSet;
 window.setActiveExamSetId = setActiveExamSetId;
 window.createExamSet = createExamSet;
+window.updatePdfSplitExamSet = updatePdfSplitExamSet;
+window.updateExamSetPdfMeta = updateExamSetPdfMeta;
 window.renameExamSet = renameExamSet;
 window.deleteExamSet = deleteExamSet;
 window.addExamItemToSet = addExamItemToSet;

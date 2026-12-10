@@ -14,7 +14,7 @@ Trang web Ngân hàng 130+ bài toán chọn lọc ôn thi Học sinh giỏi To�
 - **Thuần Static Web**: HTML5 + CSS3 + Vanilla JavaScript (không build step, không bundler).
 - **Thư viện qua CDN**:
   - KaTeX `0.16.9` (`cdn.jsdelivr.net`) render công thức toán.
-  - PDF.js `3.11.174` & Mammoth.js `1.6.0` (`cdnjs.cloudflare.com`) đọc đề PDF/DOCX.
+  - PDF.js `3.11.174` & Mammoth.js `1.6.0` (`cdnjs.cloudflare.com`) đọc đề PDF/DOCX; `pdf-lib 1.17.1` (`cdn.jsdelivr.net`) cắt/ghép PDF.
   - FontAwesome `6.5.1` + Google Fonts (`Inter`, `JetBrains Mono`, `Tinos`).
   - Firebase Modular SDK `10.12.2` (`gstatic.com`) trong `js/sync.js` (`type="module"`).
 - **Lưu trữ cục bộ (`localStorage` & `IndexedDB`)**:
@@ -29,7 +29,7 @@ Trang web Ngân hàng 130+ bài toán chọn lọc ôn thi Học sinh giỏi To�
   - Đường dẫn Firestore: `users/{uid}/studyos/{section}` (dùng chung collection với `studyos-2027`).
   - Các document của app HSG Toán: `hsg_progress` (kèm `topicSummary` 6 chuyên đề), `hsg_custom_problems` (tự động chia mảnh `hsg_custom_problems_c*` nếu vượt `700 KB`), `hsg_diagrams` (tự động chia mảnh `hsg_diagrams_c*` nếu vượt `700 KB`), `hsg_exam_sets` (Kho Bộ Đề Riêng, tự động chia mảnh `hsg_exam_sets_c* <= 700 KB`), và hộp thư trung gian `hsg_exam_inbox` (đẩy kết quả đề thi thử sang StudyOS 2027).
 - **Lộ trình Kho Bộ Đề Riêng (`docs/plans/megaplan-exam-sets.md`)**:
-  - Đã hoàn thành Phase 1 (Store + IndexedDB + Sync `hsg_exam_sets` + điều hướng Sidebar & UI Kho Bộ Đề Riêng); các Phase 2–5 tiếp tục bổ sung trình tách PDF (`pdf-lib 1.17.1`), trình xem/in 2 mặt tự chèn trang trắng, nhập đề KaTeX và kiểm thử tổng toàn diện.
+  - Đã hoàn thành Phase 1 (Store + IndexedDB + Sync `hsg_exam_sets` + điều hướng Sidebar & UI Kho Bộ Đề Riêng) và Phase 2 (Trình tách PDF thông minh `js/exam-sets-pdf.js` với PDF.js auto-detect, lưới thumbnail lazy `IntersectionObserver`, công cụ PDF Scan, chỉnh mốc trang bảo toàn tiến độ & flow gắn lại PDF gốc 1-click); các Phase 3–5 tiếp tục bổ sung trình xem/in 2 mặt tự chèn trang trắng (`pdf-lib`), nhập đề KaTeX và kiểm thử tổng toàn diện.
 - **Triển khai**: GitHub Pages phục vụ trực tiếp từ nhánh `main`. Phải tăng `?v=N` trong `index.html` mỗi khi sửa CSS hoặc JS.
 
 ---
@@ -38,10 +38,11 @@ Trang web Ngân hàng 130+ bài toán chọn lọc ôn thi Học sinh giỏi To�
 
 | Khu vực | File | Vai trò & Điểm cần đọc trước |
 |---|---|---|
-| Giao diện chính & Modals | `index.html` | Sidebar StudyOS shell (countdown 27/01/2027, tiến độ, 6 chuyên đề, nút chuyển **Kho Bộ Đề Riêng**, bộ lọc, Cloud Sync, sao lưu JSON), `#bank-workspace-view` & `#exam-sets-workspace-view`, các modal ngân hàng & tạo đề. |
+| Giao diện chính & Modals | `index.html` | Sidebar StudyOS shell (countdown 27/01/2027, tiến độ, 6 chuyên đề, nút chuyển **Kho Bộ Đề Riêng**, bộ lọc, Cloud Sync, sao lưu JSON), `#bank-workspace-view`, `#exam-sets-workspace-view`, `#pdf-splitter-modal`, `#pdf-page-zoom-modal`, các modal ngân hàng & tạo đề. |
 | Dữ liệu 6 chuyên đề & Ngân hàng đề | `js/data-problems.js`, `js/data-diagrams.js` | Mảng `TOPICS` (`cd1`–`cd6`), mảng `PROBLEMS`, và dữ liệu SVG hình minh họa gốc. |
-| Kho dữ liệu Bộ Đề Riêng & IndexedDB | `js/exam-sets-store.js` | Quản lý `examSets` (`hsg_exam_sets_v1`), wrapper IndexedDB `HsgPdfBlobStore` (`hsg_exam_sets_pdf_db_v1`), CRUD bộ đề & đề con, thống kê tiến độ/ĐTB, bốc đề ngẫu nhiên, cầu nối `getExamSetsSyncPayload()` & `mergeRemoteExamSets()`. |
-| Giao diện Kho Bộ Đề Riêng | `js/exam-sets-ui.js` | Chuyển view `switchWorkspaceMode('bank' \| 'exam-sets')`, render `#exam-sets-workspace-view` (switcher bộ đề, thẻ tiến độ, cảnh báo thiếu PDF, bộ lọc không sticky, thẻ đề với điểm/ghi chú/trạng thái, modal tạo/sửa bộ & thêm đề lẻ, hook sẵn sàng cho Phase 2–4). |
+| Kho dữ liệu Bộ Đề Riêng & IndexedDB | `js/exam-sets-store.js` | Quản lý `examSets` (`hsg_exam_sets_v1`), wrapper IndexedDB `HsgPdfBlobStore` (`hsg_exam_sets_pdf_db_v1`), CRUD bộ đề & đề con, cập nhật mốc trang giữ tiến độ (`updatePdfSplitExamSet`, `updateExamSetPdfMeta`), thống kê tiến độ/ĐTB, bốc đề ngẫu nhiên, cầu nối `getExamSetsSyncPayload()` & `mergeRemoteExamSets()`. |
+| Trình tách PDF & Gắn lại PDF gốc | `js/exam-sets-pdf.js` | Nạp PDF bằng `PDF.js`, quét tự động ranh giới Đề/Đáp án theo lô 5 trang (`autoDetectExamBoundaries`), lọc nhiễu header/footer & mục lục, phát hiện PDF Scan + công cụ chia đều/nhập danh sách, lưới thumbnail tải lười (`IntersectionObserver`, giải phóng canvas), phóng to trang, chỉnh mốc trang & flow gắn lại PDF gốc 1-click (`reattachPdfToExamSet`). |
+| Giao diện Kho Bộ Đề Riêng | `js/exam-sets-ui.js` | Chuyển view `switchWorkspaceMode('bank' \| 'exam-sets')`, render `#exam-sets-workspace-view` (switcher bộ đề, thẻ tiến độ, cảnh báo thiếu PDF, bộ lọc không sticky, thẻ đề với điểm/ghi chú/trạng thái, modal tạo/sửa bộ & thêm đề lẻ, kết nối trình tách PDF & chỉnh mốc trang, hook sẵn sàng cho Phase 3–4). |
 | Lưu trữ & Cầu nối Sync | `js/storage.js` | Quản lý `problemStatus`, `problemNotes`, `diagramOverrides`, xuất/nhập JSON (gồm cả `examSets`), tính `computeHsgTopicSummary()`, expose `window.getSyncState()`, `window.applyRemoteSyncState()` (bảo vệ ảnh cục bộ khi hợp nhất), `window.triggerCloudSave()`. |
 | Logic giao diện & Công thức toán | `js/app.js` | Render KaTeX (`renderAllMath`), sidebar (tự chuyển về `'bank'` khi chọn chuyên đề/lọc), danh sách bài toán, bộ lọc điểm yếu, đồng hồ 120 phút, modal ghi chú, gọi `initExamSetsUI()`. |
 | Tạo đề thi thử & Xuất PDF Vector | `js/mock-exam.js` | Chọn 6 câu đủ 6 chuyên đề (`EXAM_SLOTS`), đổi lẻ từng câu, zoom/fit trang A4, xuất PDF vector qua cửa sổ in (`css/exam-print.css`), đánh dấu đã làm xong (`markGeneratedExamAsReview`), mini-modal **Gửi kết quả sang StudyOS 2027** (`openSendExamToStudyOSModal`, đẩy `hsg_exam_inbox` hoặc fallback URL `?quickAdd=exam`). |

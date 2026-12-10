@@ -14,14 +14,15 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" />
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
-  <!-- PDF.js & Mammoth.js -->
+  <!-- PDF.js, Mammoth.js & pdf-lib -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
   <!-- Modular StudyOS 2027 Synchronized Stylesheets -->
   <link rel="stylesheet" href="css/style.css?v=4" />
   <link rel="stylesheet" href="css/exam-print.css?v=3" />
   <link rel="stylesheet" href="css/mobile.css?v=5" />
-  <link rel="stylesheet" href="css/exam-sets.css?v=1" />
+  <link rel="stylesheet" href="css/exam-sets.css?v=2" />
 </head>
 <body>
   <div class="app-shell">
@@ -903,6 +904,196 @@
     </div>
   </div>
 
+  <!-- ================= MODAL 8: PDF SPLITTER WIZARD (PHASE 2) ================= -->
+  <div id="pdf-splitter-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-xl es-split-modal-card">
+      <div class="modal-header flex-wrap">
+        <div>
+          <h3><i class="fa-solid fa-scissors text-indigo-400 mr-1"></i><span id="es-split-modal-title">Trình Tách PDF Bộ Đề Thông Minh</span></h3>
+          <p id="es-split-modal-sub" class="modal-subtitle">Tự động nhận diện ranh giới Đề &amp; Đáp án, hỗ trợ lưới thumbnail tải lười &amp; PDF Scan</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="es-split-step-badge" class="badge badge-source">Bước 1/2 · Chọn PDF</span>
+          <button type="button" onclick="closePdfSplitterModal()" class="btn-icon" aria-label="Đóng">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+      </div>
+
+      <div class="modal-body es-split-modal-body">
+        <!-- STEP 1: FILE PICKER & CONFIG -->
+        <div id="es-split-step-1" class="es-split-step-1">
+          <div id="es-split-dropzone" class="drop-zone es-split-dropzone" tabindex="0">
+            <input type="file" id="es-split-file-input" accept=".pdf,application/pdf" class="hidden" />
+            <i class="fa-solid fa-file-pdf text-rose-400" style="font-size:32px;"></i>
+            <p class="font-bold text-sm mt-2">Kéo thả file PDF bộ đề vào đây hoặc bấm để chọn file</p>
+            <p class="text-xs text-slate-400 mt-1">File PDF gốc được lưu cục bộ vào IndexedDB (không đẩy binary lên đám mây, mở lại cực nhanh).</p>
+            <div id="es-split-file-pill" class="es-split-file-pill hidden"></div>
+          </div>
+
+          <div class="es-split-config-card">
+            <div class="es-form-row-2">
+              <label class="es-field">
+                <span>Tên Bộ Đề *</span>
+                <input type="text" id="es-split-set-name" placeholder="VD: Bộ 30 Đề HSG Toán 12 TP.HCM" />
+              </label>
+              <label class="es-field">
+                <span>Mô tả ngắn</span>
+                <input type="text" id="es-split-set-desc" placeholder="VD: 30 đề cấu trúc Sở GD&ĐT TP.HCM (kèm đáp án)" />
+              </label>
+            </div>
+
+            <div id="es-split-scan-progress" class="es-split-progress hidden">
+              <div class="es-split-progress-head">
+                <span id="es-split-progress-text">Đang phân tích trang 0 / 0...</span>
+                <button type="button" onclick="cancelPdfAutoDetect()" class="btn-danger btn-sm">
+                  <i class="fa-solid fa-stop"></i> Hủy quét
+                </button>
+              </div>
+              <div class="progress-track">
+                <div id="es-split-progress-bar" class="progress-bar-done" style="width:0%"></div>
+              </div>
+            </div>
+
+            <div class="es-split-step1-actions">
+              <button type="button" id="es-split-btn-auto" onclick="startPdfAutoDetect()" class="btn-primary" disabled>
+                <i class="fa-solid fa-wand-magic-sparkles"></i> Quét tự động Đề &amp; Đáp án
+              </button>
+              <button type="button" id="es-split-btn-manual" onclick="skipScanOpenManualSplit()" class="btn-ghost amber-outline" disabled>
+                <i class="fa-solid fa-border-all"></i> Bỏ qua quét — Tách thủ công / PDF Scan
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- STEP 2: 2-COLUMN BOUNDARY EDITOR + LAZY THUMBNAIL GRID -->
+        <div id="es-split-step-2" class="es-split-step-2 hidden">
+          <div class="es-split-col-left">
+            <div class="es-split-left-head">
+              <div class="es-split-left-meta">
+                <span id="es-split-summary-pill" class="badge badge-diagram">0 đề</span>
+                <span id="es-split-scan-flag" class="badge badge-mcq hidden">
+                  <i class="fa-solid fa-image"></i> Có vẻ là PDF Scan
+                </span>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" onclick="toggleSplitScanTools()" id="es-split-toggle-tools-btn" class="btn-ghost btn-sm amber-outline">
+                  <i class="fa-solid fa-toolbox"></i> Công cụ tách nhanh (Scan)
+                </button>
+                <button type="button" onclick="addSplitterRow()" class="btn-ghost btn-sm accent-outline">
+                  <i class="fa-solid fa-plus"></i> Thêm đề
+                </button>
+              </div>
+            </div>
+
+            <div id="es-split-scan-tools" class="es-split-scan-tools hidden">
+              <div class="es-split-tool-block">
+                <div class="es-split-tool-title"><i class="fa-solid fa-table-cells"></i> 1. Chia đều theo bước lặp (cực nhanh cho PDF Scan)</div>
+                <div class="es-split-even-grid">
+                  <label><span>Bắt đầu tr.</span><input type="number" id="es-even-start" min="1" value="1" /></label>
+                  <label><span>Số đề</span><input type="number" id="es-even-count" min="1" value="30" /></label>
+                  <label><span>Tr./Đề</span><input type="number" id="es-even-exam-len" min="1" value="2" /></label>
+                  <label><span>Tr./Đáp án</span><input type="number" id="es-even-ans-len" min="0" value="4" /></label>
+                </div>
+                <div class="es-split-tool-actions">
+                  <button type="button" onclick="applyEvenPageSplit()" class="btn-primary btn-sm btn-amber">
+                    <i class="fa-solid fa-bolt"></i> Áp dụng chia đều
+                  </button>
+                </div>
+              </div>
+
+              <div class="es-split-tool-block">
+                <div class="es-split-tool-title"><i class="fa-solid fa-list-ol"></i> 2. Nhập nhanh danh sách khoảng trang (mỗi dòng 1 đề: <code>1-2 | 3-6</code>)</div>
+                <textarea id="es-bulk-ranges-input" rows="3" placeholder="1-2 | 3-6&#10;7-8 | 9-12&#10;13-15 | 16-20" class="w-full font-mono text-xs"></textarea>
+                <div class="es-split-tool-actions">
+                  <button type="button" onclick="applyBulkRangeList()" class="btn-ghost btn-sm accent-outline">
+                    <i class="fa-solid fa-check"></i> Áp dụng danh sách
+                  </button>
+                </div>
+              </div>
+
+              <div class="es-split-tool-note">
+                <i class="fa-solid fa-hand-pointer text-indigo-400"></i>
+                <span>3. Chấm mốc trực tiếp: Bấm chọn 1 hàng đề bên dưới rồi bấm <strong>Đầu Đề</strong> / <strong>Đầu Đ.án</strong> ngay trên ảnh thumbnail cột phải.</span>
+              </div>
+            </div>
+
+            <div id="es-split-rows-container" class="es-split-rows-scroll"></div>
+          </div>
+
+          <div class="es-split-col-right">
+            <div class="es-split-right-head">
+              <div class="es-split-active-row-hint">
+                Đang chấm mốc: <strong id="es-split-active-row-label" class="text-indigo-300">Chưa chọn</strong>
+              </div>
+              <div class="es-split-jump-wrap">
+                <span class="text-xs text-slate-400" id="es-split-total-pages-label">0 trang</span>
+                <input type="number" id="es-split-jump-input" min="1" placeholder="Trang..." onkeydown="if(event.key==='Enter') jumpToThumbnailPageInput()" />
+                <button type="button" onclick="jumpToThumbnailPageInput()" class="btn-ghost btn-sm">Đi</button>
+              </div>
+            </div>
+
+            <div id="es-split-thumb-grid" class="es-split-thumb-grid"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <div class="flex items-center gap-2">
+          <button type="button" id="es-split-btn-back" onclick="backToPdfSplitStep1()" class="btn-ghost btn-sm hidden">
+            <i class="fa-solid fa-arrow-left"></i> Đổi file / Quét lại
+          </button>
+          <span id="es-split-footer-hint" class="text-xs text-slate-400">Chọn file PDF chứa nhiều đề để bắt đầu.</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="closePdfSplitterModal()" class="btn-ghost btn-sm">Hủy</button>
+          <button type="button" id="es-split-btn-save" onclick="commitPdfSplitSet()" class="btn-primary btn-sm btn-emerald hidden">
+            <i class="fa-solid fa-floppy-disk"></i> Lưu Bộ Đề &amp; Lưu PDF
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL 8B: PDF PAGE ZOOM PREVIEW ================= -->
+  <div id="pdf-page-zoom-modal" class="modal-backdrop z-top hidden">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3 id="es-zoom-modal-title">Xem phóng to trang 1</h3>
+          <p id="es-zoom-modal-sub" class="modal-subtitle">Kiểm tra rõ nội dung trước khi gán ranh giới</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="navigateZoomPreviewPage(-1)" id="es-zoom-prev-btn" class="btn-ghost btn-sm">
+            <i class="fa-solid fa-chevron-left"></i> Trước
+          </button>
+          <button type="button" onclick="navigateZoomPreviewPage(1)" id="es-zoom-next-btn" class="btn-ghost btn-sm">
+            Sau <i class="fa-solid fa-chevron-right"></i>
+          </button>
+          <button type="button" onclick="closePdfPageZoomModal()" class="btn-icon" aria-label="Đóng">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+      </div>
+      <div class="modal-body es-zoom-modal-body">
+        <div class="es-zoom-canvas-wrap">
+          <canvas id="es-zoom-canvas"></canvas>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="markZoomedPageAs('exam')" class="btn-ghost btn-sm sky-outline">
+            <i class="fa-solid fa-flag"></i> Đặt làm Đầu Đề
+          </button>
+          <button type="button" onclick="markZoomedPageAs('answer')" class="btn-ghost btn-sm amber-outline">
+            <i class="fa-solid fa-key"></i> Đặt làm Đầu Đáp án
+          </button>
+        </div>
+        <button type="button" onclick="closePdfPageZoomModal()" class="btn-primary btn-sm">Đóng</button>
+      </div>
+    </div>
+  </div>
+
   <!-- TOAST & BACK TO TOP -->
   <div id="toast-container"></div>
   <button id="back-to-top-btn" onclick="scrollWorkspaceToTop()" class="back-to-top-btn hidden" title="Cuộn lên đầu trang">
@@ -912,13 +1103,14 @@
   <!-- MODULAR SCRIPTS -->
   <script src="js/data-diagrams.js?v=3"></script>
   <script src="js/data-problems.js?v=3"></script>
-  <script src="js/exam-sets-store.js?v=1"></script>
+  <script src="js/exam-sets-store.js?v=2"></script>
   <script src="js/storage.js?v=6"></script>
   <script src="js/mock-exam.js?v=4"></script>
   <script src="js/custom-exam.js?v=3"></script>
   <script src="js/importer.js?v=4"></script>
   <script src="js/diagrams-modal.js?v=4"></script>
-  <script src="js/exam-sets-ui.js?v=1"></script>
+  <script src="js/exam-sets-pdf.js?v=1"></script>
+  <script src="js/exam-sets-ui.js?v=2"></script>
   <script src="js/app.js?v=4"></script>
   <script type="module" src="js/sync.js?v=6"></script>
 </body>
