@@ -27,12 +27,15 @@ function updateCountdown() {
 
 function toggleTimer() {
   const btn = document.getElementById('timer-btn');
+  const vBtn = document.getElementById('es-viewer-timer-btn');
   if (timerInterval) {
     clearInterval(timerInterval);
     timerInterval = null;
     if (btn) btn.textContent = 'Tiếp tục';
+    if (vBtn) vBtn.textContent = 'Tiếp tục';
   } else {
     if (btn) btn.textContent = 'Tạm dừng';
+    if (vBtn) vBtn.textContent = 'Tạm dừng';
     timerInterval = setInterval(() => {
       if (timerSeconds > 0) {
         timerSeconds--;
@@ -41,6 +44,7 @@ function toggleTimer() {
         clearInterval(timerInterval);
         timerInterval = null;
         if (btn) btn.textContent = 'Hết giờ';
+        if (vBtn) vBtn.textContent = 'Hết giờ';
         alert('Hết 120 phút làm bài! Hãy dừng bút và kiểm tra lại phần trình bày tự luận.');
       }
     }, 1000);
@@ -53,16 +57,19 @@ function resetTimer() {
   timerSeconds = 120 * 60;
   updateTimerDisplay();
   const btn = document.getElementById('timer-btn');
+  const vBtn = document.getElementById('es-viewer-timer-btn');
   if (btn) btn.textContent = 'Bắt đầu';
+  if (vBtn) vBtn.textContent = 'Bắt đầu';
 }
 
 function updateTimerDisplay() {
   const mins = Math.floor(timerSeconds / 60);
   const secs = timerSeconds % 60;
+  const formatted = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   const display = document.getElementById('timer-display');
-  if (display) {
-    display.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-  }
+  const vDisplay = document.getElementById('es-viewer-timer-display');
+  if (display) display.textContent = formatted;
+  if (vDisplay) vDisplay.textContent = formatted;
 }
 
 function renderTopicSidebar() {

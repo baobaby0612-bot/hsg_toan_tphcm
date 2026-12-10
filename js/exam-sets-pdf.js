@@ -2029,6 +2029,629 @@ function openReattachPdfDialog(setId, onAfterAttached = null) {
   reattachInputEl.click();
 }
 
+// ================= PHASE 3: PDF SLICE, DUPLEX BATCH MERGE & VIEWER ENGINE =================
+const viewerPdfState = {
+  blobId: '',
+  pdfDoc: null,
+  arrayBuffer: null,
+  renderToken: 0,
+  activeTasks: new Set()
+};
+
+function buildSafePdfFilename(rawName, suffix = '') {
+  const combine = suffix ? `${rawName || 'Bo_De'}_${suffix}` : `${rawName || 'Bo_De'}`;
+  const normalized = String(combine)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  const base = normalized || 'De_Thi_HSG';
+  return base.toLowerCase().endsWith('.pdf') ? base : `${base}.pdf`;
+}
+
+function getValidatedPdfRange(examItem, part = 'exam', maxPages = Infinity) {
+  if (!examItem) return null;
+  const raw = part === 'answer' ? examItem.answerPages : examItem.examPages;
+  if (!raw || typeof raw !== 'object') return null;
+  const start = parseInt(raw.start, 10);
+  const end = parseInt(raw.end, 10);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 1 || end < start) {
+    return null;
+  }
+  const safeMax = Number.isFinite(maxPages) && maxPages > 0 ? maxPages : end;
+  if (start > safeMax) return null;
+  const clampedEnd = Math.min(safeMax, end);
+  if (clampedEnd < start) return null;
+  return { start, end: clampedEnd, count: clampedEnd - start + 1 };
+}
+
+async function sliceExamPdfBytes(pdfArrayBuffer, examItem, part = 'exam', setName = '') {
+  if (typeof PDFLib === 'undefined' || !PDFLib.PDFDocument) {
+    throw new Error('Thư viện pdf-lib chưa sẵn sàng. Vui lòng kiểm tra kết nối mạng.');
+  }
+  if (!pdfArrayBuffer) {
+    throw new Error('Không có dữ liệu PDF nguồn.');
+  }
+  const rawRange = getValidatedPdfRange(examItem, part);
+  if (!rawRange) {
+    throw new Error(
+      part === 'answer'
+        ? `Đề "${examItem?.title || ''}" chưa được gán khoảng trang Đáp án.`
+        : `Đề "${examItem?.title || ''}" chưa được gán khoảng trang Đề.`
+    );
+  }
+
+  const srcDoc = await PDFLib.PDFDocument.load(pdfArrayBuffer);
+  const pageCount = srcDoc.getPageCount();
+  const safeRange = getValidatedPdfRange(examItem, part, pageCount);
+  if (!safeRange) {
+    throw new Error(
+      `Khoảng trang (${rawRange.start}–${rawRange.end}) vượt quá tổng số trang PDF (${pageCount} trang).`
+    );
+  }
+
+  const indices = [];
+  for (let p = safeRange.start; p <= safeRange.end; p++) {
+    indices.push(p - 1);
+  }
+
+  const outDoc = await PDFLib.PDFDocument.create();
+  const copied = await outDoc.copyPages(srcDoc, indices);
+  copied.forEach((page) => outDoc.addPage(page));
+
+  const titlePrefix = part === 'answer' ? 'Dap_An' : 'De_Thi';
+  const docTitle = buildSafePdfFilename(
+    `${setName || 'Bo_De'}_${examItem?.title || 'De'}`,
+    titlePrefix
+  ).replace(/\.pdf$/i, '');
+  outDoc.setTitle(docTitle);
+
+  return await outDoc.save();
+}
+
+function computeBatchPdfPlan(examItems = [], options = {}) {
+  const part = options.part === 'answer' ? 'answer' : 'exam';
+  const insertBlankForDuplex = options.insertBlankForDuplex !== false;
+  const totalPdfPages = Number(options.totalPdfPages) || 0;
+
+  const sorted = (Array.isArray(examItems) ? [...examItems] : []).sort(
+    (a, b) => (Number(a?.order) || 0) - (Number(b?.order) || 0)
+  );
+
+  const validPdfEntries = [];
+  const katexExams = [];
+  const missingRangePdfExams = [];
+
+  sorted.forEach((ex) => {
+    if (!ex) return;
+    if (ex.type === 'katex') {
+      katexExams.push(ex);
+      return;
+    }
+    const range = getValidatedPdfRange(
+      ex,
+      part,
+      totalPdfPages > 0 ? totalPdfPages : Infinity
+    );
+    if (!range) {
+      missingRangePdfExams.push(ex);
+      return;
+    }
+    validPdfEntries.push({ exam: ex, range });
+  });
+
+  let totalExamPages = 0;
+  let blankPagesAdded = 0;
+
+  validPdfEntries.forEach((entry, idx) => {
+    const addedCount = entry.range.count;
+    totalExamPages += addedCount;
+    const isLast = idx === validPdfEntries.length - 1;
+    if (insertBlankForDuplex && addedCount % 2 === 1 && !isLast) {
+      blankPagesAdded++;
+    }
+  });
+
+  const totalOutputPages = totalExamPages + blankPagesAdded;
+  const sheetsA4 = Math.ceil(totalOutputPages / 2);
+  const skippedExams = [...missingRangePdfExams, ...katexExams];
+
+  return {
+    part,
+    insertBlankForDuplex,
+    includedCount: validPdfEntries.length,
+    validPdfEntries,
+    skippedExams,
+    katexExams,
+    missingRangePdfExams,
+    totalExamPages,
+    blankPagesAdded,
+    totalOutputPages,
+    sheetsA4
+  };
+}
+
+async function buildBatchMergedPdfBytes(pdfArrayBuffer, examItems, options = {}) {
+  if (typeof PDFLib === 'undefined' || !PDFLib.PDFDocument) {
+    throw new Error('Thư viện pdf-lib chưa sẵn sàng. Vui lòng kiểm tra kết nối mạng.');
+  }
+  if (!pdfArrayBuffer) {
+    throw new Error('Không có dữ liệu PDF nguồn.');
+  }
+
+  const part = options.part === 'answer' ? 'answer' : 'exam';
+  const insertBlankForDuplex = options.insertBlankForDuplex !== false;
+
+  const srcDoc = await PDFLib.PDFDocument.load(pdfArrayBuffer);
+  const pageCount = srcDoc.getPageCount();
+  const plan = computeBatchPdfPlan(examItems, {
+    part,
+    insertBlankForDuplex,
+    totalPdfPages: pageCount
+  });
+
+  if (plan.validPdfEntries.length === 0) {
+    throw new Error(
+      part === 'answer'
+        ? 'Không có đề PDF nào có khoảng trang Đáp án hợp lệ để gộp.'
+        : 'Không có đề PDF nào có khoảng trang Đề hợp lệ để gộp.'
+    );
+  }
+
+  const outDoc = await PDFLib.PDFDocument.create();
+  let totalExamPages = 0;
+  let blankPagesAdded = 0;
+
+  for (let idx = 0; idx < plan.validPdfEntries.length; idx++) {
+    const entry = plan.validPdfEntries[idx];
+    const indices = [];
+    for (let p = entry.range.start; p <= entry.range.end; p++) {
+      indices.push(p - 1);
+    }
+
+    const copied = await outDoc.copyPages(srcDoc, indices);
+    copied.forEach((page) => outDoc.addPage(page));
+
+    const addedCount = copied.length;
+    totalExamPages += addedCount;
+    const lastPage = copied[copied.length - 1];
+    const isLastValid = idx === plan.validPdfEntries.length - 1;
+
+    if (insertBlankForDuplex && addedCount % 2 === 1 && !isLastValid && lastPage) {
+      const { width, height } = lastPage.getSize();
+      outDoc.addPage([width, height]);
+      blankPagesAdded++;
+    }
+  }
+
+  if (options.title) {
+    outDoc.setTitle(String(options.title));
+  } else {
+    outDoc.setTitle(
+      part === 'answer'
+        ? `Gop_${plan.validPdfEntries.length}_Dap_An`
+        : `Gop_${plan.validPdfEntries.length}_De_Thi`
+    );
+  }
+
+  const bytes = await outDoc.save();
+  return {
+    bytes,
+    includedCount: plan.validPdfEntries.length,
+    skippedExams: plan.skippedExams,
+    katexExams: plan.katexExams,
+    missingRangePdfExams: plan.missingRangePdfExams,
+    totalExamPages,
+    blankPagesAdded,
+    totalOutputPages: totalExamPages + blankPagesAdded,
+    sheetsA4: Math.ceil((totalExamPages + blankPagesAdded) / 2)
+  };
+}
+
+function downloadPdfBytes(bytes, filename) {
+  const safeName = buildSafePdfFilename(filename || 'De_Thi_HSG.pdf');
+  const blob = new Blob([bytes], { type: 'application/pdf' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = safeName;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    if (a.parentNode) a.parentNode.removeChild(a);
+  }, 200);
+  setTimeout(() => {
+    try {
+      URL.revokeObjectURL(url);
+    } catch (e) {}
+  }, 30000);
+}
+
+function printPdfBytes(bytes, title = 'In Đề Thi HSG Toán') {
+  const blob = new Blob([bytes], { type: 'application/pdf' });
+  const url = URL.createObjectURL(blob);
+
+  const isMobileLike =
+    typeof navigator !== 'undefined' &&
+    /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || '');
+
+  if (isMobileLike) {
+    const opened = window.open(url, '_blank', 'noopener');
+    if (opened) {
+      pdfNotify('Đã mở PDF ở tab mới — bấm Chia sẻ / In để in ngay.', 'info');
+    } else {
+      downloadPdfBytes(bytes, `${title}.pdf`);
+      pdfNotify('Trình duyệt chặn mở tab in — đã tự động tải file PDF về máy.', 'warning');
+    }
+    setTimeout(() => {
+      try {
+        URL.revokeObjectURL(url);
+      } catch (e) {}
+    }, 60000);
+    return;
+  }
+
+  const oldIframe = document.getElementById('es-pdf-print-iframe');
+  if (oldIframe && oldIframe.parentNode) {
+    oldIframe.parentNode.removeChild(oldIframe);
+  }
+
+  const iframe = document.createElement('iframe');
+  iframe.id = 'es-pdf-print-iframe';
+  iframe.style.cssText =
+    'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none;';
+
+  const originalTitle = document.title;
+  if (title) {
+    document.title = String(title).replace(/\.pdf$/i, '');
+  }
+
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    document.title = originalTitle;
+    if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    setTimeout(() => {
+      try {
+        URL.revokeObjectURL(url);
+      } catch (e) {}
+    }, 30000);
+  };
+
+  iframe.onload = () => {
+    setTimeout(() => {
+      try {
+        const win = iframe.contentWindow;
+        if (!win) throw new Error('Print window unavailable');
+        try {
+          win.onafterprint = cleanup;
+        } catch (e) {}
+        win.focus();
+        win.print();
+        setTimeout(cleanup, 60000);
+      } catch (err) {
+        console.warn('Iframe PDF print fallback:', err);
+        cleanup();
+        window.open(url, '_blank', 'noopener');
+        pdfNotify('Đã mở file PDF ở tab mới — nhấn Ctrl+P (hoặc nút In) để in ngay.', 'info');
+      }
+    }, 180);
+  };
+
+  iframe.onerror = () => {
+    cleanup();
+    window.open(url, '_blank', 'noopener');
+    pdfNotify('Đã mở file PDF ở tab mới — nhấn Ctrl+P để in.', 'info');
+  };
+
+  iframe.src = url;
+  document.body.appendChild(iframe);
+}
+
+// ================= VIEWER PDF RENDERER (PDF.JS) =================
+function cancelViewerPdfRender() {
+  viewerPdfState.renderToken++;
+  viewerPdfState.activeTasks.forEach((task) => {
+    try {
+      if (task && typeof task.cancel === 'function') task.cancel();
+    } catch (e) {}
+  });
+  viewerPdfState.activeTasks.clear();
+}
+
+function destroyViewerPdfRuntime() {
+  cancelViewerPdfRender();
+  if (viewerPdfState.pdfDoc) {
+    try {
+      viewerPdfState.pdfDoc.destroy();
+    } catch (e) {}
+  }
+  viewerPdfState.pdfDoc = null;
+  viewerPdfState.arrayBuffer = null;
+  viewerPdfState.blobId = '';
+}
+
+async function getPdfArrayBufferForSet(set, exam = null) {
+  const blobId = (exam && exam.pdfBlobId) || (set && set.pdfMeta && set.pdfMeta.blobId) || '';
+  if (!blobId) {
+    return { status: 'no-blob-id', blobId: '', arrayBuffer: null };
+  }
+  if (viewerPdfState.blobId === blobId && viewerPdfState.arrayBuffer) {
+    return { status: 'ok', blobId, arrayBuffer: viewerPdfState.arrayBuffer };
+  }
+  if (!window.HsgPdfBlobStore || typeof window.HsgPdfBlobStore.getBlob !== 'function') {
+    return { status: 'no-idb', blobId, arrayBuffer: null };
+  }
+  const record = await window.HsgPdfBlobStore.getBlob(blobId);
+  if (!record || !record.blob) {
+    return { status: 'missing-blob', blobId, arrayBuffer: null };
+  }
+  const ab = await record.blob.arrayBuffer();
+  return { status: 'ok', blobId, arrayBuffer: ab, record };
+}
+
+async function ensureViewerPdfLoaded(blobId, arrayBuffer) {
+  ensurePdfJsWorker();
+  if (viewerPdfState.blobId === blobId && viewerPdfState.pdfDoc) {
+    return viewerPdfState.pdfDoc;
+  }
+  destroyViewerPdfRuntime();
+  const dataCopy = new Uint8Array(arrayBuffer);
+  const loadingTask = pdfjsLib.getDocument({ data: dataCopy });
+  const pdfDoc = await loadingTask.promise;
+  viewerPdfState.blobId = blobId;
+  viewerPdfState.arrayBuffer = arrayBuffer;
+  viewerPdfState.pdfDoc = pdfDoc;
+  return pdfDoc;
+}
+
+async function renderViewerPdfRange(containerEl, stageEl, range, options = {}) {
+  if (!containerEl || !viewerPdfState.pdfDoc) {
+    return { rendered: 0, effectiveScale: 1 };
+  }
+
+  cancelViewerPdfRender();
+  const myToken = viewerPdfState.renderToken;
+
+  const pdfDoc = viewerPdfState.pdfDoc;
+  const totalPdfPages = pdfDoc.numPages || 1;
+  const start = Math.max(1, Math.min(totalPdfPages, parseInt(range.start, 10) || 1));
+  const end = Math.max(start, Math.min(totalPdfPages, parseInt(range.end, 10) || start));
+
+  const fitWidth = Boolean(options.fitWidth);
+  const zoomScale = Math.max(0.5, Math.min(2.6, Number(options.zoomScale) || 1.0));
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  const stageWidth = stageEl ? Math.max(260, stageEl.clientWidth - 28) : 820;
+  const targetFitWidth = Math.min(880, stageWidth);
+
+  containerEl.innerHTML = '';
+
+  let firstEffectiveScale = zoomScale;
+  let rendered = 0;
+
+  for (let p = start; p <= end; p++) {
+    if (myToken !== viewerPdfState.renderToken || !viewerPdfState.pdfDoc) break;
+
+    const pageWrap = document.createElement('div');
+    pageWrap.className = 'es-viewer-page-card';
+    pageWrap.innerHTML = `
+      <div class="es-viewer-page-tag">Trang ${p} / ${totalPdfPages}</div>
+      <div class="es-viewer-canvas-holder">
+        <div class="es-viewer-page-loading"><i class="fa-solid fa-spinner fa-spin"></i> Đang kết xuất trang ${p}...</div>
+      </div>
+    `;
+    containerEl.appendChild(pageWrap);
+    const holder = pageWrap.querySelector('.es-viewer-canvas-holder');
+
+    let page = null;
+    try {
+      page = await pdfDoc.getPage(p);
+      if (myToken !== viewerPdfState.renderToken) break;
+
+      const baseVp = page.getViewport({ scale: 1 });
+      const cssScale = fitWidth
+        ? Math.max(0.45, Math.min(2.2, targetFitWidth / Math.max(1, baseVp.width)))
+        : zoomScale * (stageWidth < 680 ? Math.min(1, targetFitWidth / Math.max(1, baseVp.width)) : 1.15);
+
+      if (p === start) firstEffectiveScale = cssScale;
+
+      const cssVp = page.getViewport({ scale: cssScale });
+      const renderVp = page.getViewport({ scale: cssScale * dpr });
+
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.floor(renderVp.width));
+      canvas.height = Math.max(1, Math.floor(renderVp.height));
+      canvas.style.width = `${Math.floor(cssVp.width)}px`;
+      canvas.style.maxWidth = fitWidth ? '100%' : 'none';
+      canvas.style.height = 'auto';
+      canvas.className = 'es-viewer-canvas';
+
+      const ctx = canvas.getContext('2d', { alpha: false });
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const renderTask = page.render({ canvasContext: ctx, viewport: renderVp });
+      viewerPdfState.activeTasks.add(renderTask);
+      await renderTask.promise;
+      viewerPdfState.activeTasks.delete(renderTask);
+
+      if (myToken !== viewerPdfState.renderToken) break;
+
+      holder.innerHTML = '';
+      holder.appendChild(canvas);
+      rendered++;
+    } catch (err) {
+      if (err && err.name !== 'RenderingCancelledException') {
+        holder.innerHTML = `<div class="es-viewer-page-error">Không thể hiển thị trang ${p}: ${pdfEsc(err.message)}</div>`;
+      }
+    } finally {
+      if (page && typeof page.cleanup === 'function') {
+        try {
+          page.cleanup();
+        } catch (e) {}
+      }
+    }
+  }
+
+  return { rendered, effectiveScale: firstEffectiveScale, start, end, totalPdfPages };
+}
+
+// ================= HIGH-LEVEL SINGLE & BATCH EXPORT ACTIONS =================
+async function exportSingleExamSetPdf(setId, examId, part = 'exam', mode = 'download') {
+  const sets = typeof window.getVisibleExamSets === 'function' ? window.getVisibleExamSets() : [];
+  const set = sets.find((s) => s.id === setId);
+  const exam = set?.exams?.find((e) => e.id === examId);
+  if (!set || !exam) {
+    pdfNotify('Không tìm thấy đề cần xuất.', 'error');
+    return false;
+  }
+
+  if (exam.type === 'katex') {
+    pdfNotify('Đề KaTeX sẽ hỗ trợ xuất PDF Vector ở Phase 4. Bạn có thể xem trước hoặc quản lý tiến độ ngay.', 'info');
+    return false;
+  }
+
+  const range = getValidatedPdfRange(exam, part);
+  if (!range) {
+    pdfNotify(
+      part === 'answer'
+        ? `Đề "${exam.title}" chưa được gán khoảng trang Đáp án.`
+        : `Đề "${exam.title}" chưa được gán khoảng trang Đề.`,
+      'warning'
+    );
+    return false;
+  }
+
+  try {
+    const bufRes = await getPdfArrayBufferForSet(set, exam);
+    if (bufRes.status !== 'ok' || !bufRes.arrayBuffer) {
+      const wantsReattach = confirm(
+        `File PDF gốc của bộ "${set.name}" chưa có trên máy này.\n\nBạn có muốn gắn lại file PDF gốc ngay bây giờ (1 click) để ${mode === 'print' ? 'in' : 'tải'} "${exam.title}" không?`
+      );
+      if (wantsReattach) {
+        openReattachPdfDialog(set.id, () => {
+          exportSingleExamSetPdf(setId, examId, part, mode);
+        });
+      }
+      return false;
+    }
+
+    const bytes = await sliceExamPdfBytes(bufRes.arrayBuffer, exam, part, set.name);
+    const partLabel = part === 'answer' ? 'Dap_An' : 'De';
+    const orderTag = String(exam.order || 1).padStart(2, '0');
+    const fileTitle = buildSafePdfFilename(`${set.name}_${partLabel}_${orderTag}`);
+
+    if (mode === 'print') {
+      printPdfBytes(bytes, fileTitle.replace(/\.pdf$/i, ''));
+      pdfNotify(`Đang chuẩn bị in ${part === 'answer' ? 'Đáp án' : 'Đề'}: ${exam.title} (${range.count} trang).`, 'success');
+    } else {
+      downloadPdfBytes(bytes, fileTitle);
+      pdfNotify(`Đã tải ${fileTitle} (${range.count} trang ${part === 'answer' ? 'đáp án' : 'đề'}).`, 'success');
+    }
+    return true;
+  } catch (err) {
+    console.error('exportSingleExamSetPdf error:', err);
+    pdfNotify(`Lỗi xử lý PDF: ${err.message}`, 'error');
+    return false;
+  }
+}
+
+async function exportBatchExamSetsPdf(setId, examIds, options = {}) {
+  const sets = typeof window.getVisibleExamSets === 'function' ? window.getVisibleExamSets() : [];
+  const set = sets.find((s) => s.id === setId);
+  if (!set) return false;
+
+  const idSet = new Set(Array.isArray(examIds) ? examIds : [...(examIds || [])]);
+  const selectedExams = (set.exams || [])
+    .filter((ex) => idSet.has(ex.id))
+    .sort((a, b) => (a.order || 0) - (b.order || 0));
+
+  if (selectedExams.length === 0) {
+    pdfNotify('Chưa chọn đề nào để xuất PDF gộp.', 'warning');
+    return false;
+  }
+
+  const part = options.part === 'answer' ? 'answer' : 'exam';
+  const insertBlankForDuplex = options.insertBlankForDuplex !== false;
+  const mode = options.mode === 'print' ? 'print' : 'download';
+
+  const prePlan = computeBatchPdfPlan(selectedExams, {
+    part,
+    insertBlankForDuplex,
+    totalPdfPages: set.pdfMeta?.totalPages || 0
+  });
+
+  if (prePlan.validPdfEntries.length === 0) {
+    if (prePlan.katexExams.length > 0 && prePlan.missingRangePdfExams.length === 0) {
+      pdfNotify(
+        `Các đề bạn chọn đều là đề KaTeX (${prePlan.katexExams.length} đề). Xuất PDF Vector gộp cho đề KaTeX sẽ được mở khóa ở Phase 4!`,
+        'info'
+      );
+    } else {
+      pdfNotify(
+        part === 'answer'
+          ? 'Không có đề PDF nào trong lựa chọn có khoảng trang Đáp án hợp lệ.'
+          : 'Không có đề PDF nào trong lựa chọn có khoảng trang Đề hợp lệ.',
+        'warning'
+      );
+    }
+    return false;
+  }
+
+  try {
+    const firstValidExam = prePlan.validPdfEntries[0].exam;
+    const bufRes = await getPdfArrayBufferForSet(set, firstValidExam);
+    if (bufRes.status !== 'ok' || !bufRes.arrayBuffer) {
+      const wantsReattach = confirm(
+        `File PDF gốc của bộ "${set.name}" chưa có trên máy này.\n\nBạn có muốn gắn lại file PDF gốc ngay bây giờ (1 click) để xuất gộp không?`
+      );
+      if (wantsReattach) {
+        openReattachPdfDialog(set.id, () => {
+          exportBatchExamSetsPdf(setId, examIds, options);
+        });
+      }
+      return false;
+    }
+
+    const partTag = part === 'answer' ? 'Gop_Dap_An' : 'Gop_De';
+    const fileTitle = buildSafePdfFilename(
+      `${set.name}_${partTag}_${prePlan.validPdfEntries.length}_De${insertBlankForDuplex ? '_2Mat' : ''}`
+    );
+
+    const res = await buildBatchMergedPdfBytes(bufRes.arrayBuffer, selectedExams, {
+      part,
+      insertBlankForDuplex,
+      title: fileTitle.replace(/\.pdf$/i, '')
+    });
+
+    if (mode === 'print') {
+      printPdfBytes(res.bytes, fileTitle.replace(/\.pdf$/i, ''));
+    } else {
+      downloadPdfBytes(res.bytes, fileTitle);
+    }
+
+    let msg = `${mode === 'print' ? 'Đang in' : 'Đã xuất'} ${res.includedCount} đề PDF (${res.totalExamPages} trang ${part === 'answer' ? 'đáp án' : 'đề'} + ${res.blankPagesAdded} trang trắng = ${res.totalOutputPages} trang · ${res.sheetsA4} tờ A4).`;
+    if (res.katexExams.length > 0) {
+      msg += ` Lưu ý: ${res.katexExams.length} đề KaTeX sẽ hỗ trợ in gộp Vector ở Phase 4.`;
+    }
+    if (res.missingRangePdfExams.length > 0) {
+      msg += ` Bỏ qua ${res.missingRangePdfExams.length} đề chưa gán trang.`;
+    }
+    pdfNotify(msg, res.skippedExams.length > 0 ? 'warning' : 'success');
+    return res;
+  } catch (err) {
+    console.error('exportBatchExamSetsPdf error:', err);
+    pdfNotify(`Lỗi khi gộp PDF: ${err.message}`, 'error');
+    return false;
+  }
+}
+
 // Expose globals
 window.loadPdfDocumentForSplit = loadPdfDocumentForSplit;
 window.autoDetectExamBoundaries = autoDetectExamBoundaries;
@@ -2057,3 +2680,19 @@ window.closePdfPageZoomModal = closePdfPageZoomModal;
 window.commitPdfSplitSet = commitPdfSplitSet;
 window.reattachPdfToExamSet = reattachPdfToExamSet;
 window.openReattachPdfDialog = openReattachPdfDialog;
+
+// Phase 3 exports
+window.buildSafePdfFilename = buildSafePdfFilename;
+window.getValidatedPdfRange = getValidatedPdfRange;
+window.sliceExamPdfBytes = sliceExamPdfBytes;
+window.computeBatchPdfPlan = computeBatchPdfPlan;
+window.buildBatchMergedPdfBytes = buildBatchMergedPdfBytes;
+window.downloadPdfBytes = downloadPdfBytes;
+window.printPdfBytes = printPdfBytes;
+window.getPdfArrayBufferForSet = getPdfArrayBufferForSet;
+window.ensureViewerPdfLoaded = ensureViewerPdfLoaded;
+window.renderViewerPdfRange = renderViewerPdfRange;
+window.cancelViewerPdfRender = cancelViewerPdfRender;
+window.destroyViewerPdfRuntime = destroyViewerPdfRuntime;
+window.exportSingleExamSetPdf = exportSingleExamSetPdf;
+window.exportBatchExamSetsPdf = exportBatchExamSetsPdf;
