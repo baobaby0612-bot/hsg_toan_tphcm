@@ -17,17 +17,19 @@ Trang web Ngân hàng 130+ bài toán chọn lọc ôn thi Học sinh giỏi To�
   - PDF.js `3.11.174` & Mammoth.js `1.6.0` (`cdnjs.cloudflare.com`) đọc đề PDF/DOCX.
   - FontAwesome `6.5.1` + Google Fonts (`Inter`, `JetBrains Mono`, `Tinos`).
   - Firebase Modular SDK `10.12.2` (`gstatic.com`) trong `js/sync.js` (`type="module"`).
-- **Lưu trữ cục bộ (`localStorage`)**:
+- **Lưu trữ cục bộ (`localStorage` & `IndexedDB`)**:
   - `hsg_toan12_tphcm_state_v1`: trạng thái làm bài (`problemStatus`), ghi chú (`problemNotes`), đếm đề thi thử (`mockExamCounter`), lịch sử sao lưu.
   - `hsg_custom_problems_v1`: danh sách bài toán tự nhập thêm (`customProblems`).
   - `hsg_diagram_overrides_v1`: hình vẽ ghi đè (`diagramOverrides`).
   - `hsg_custom_exams_v1` & `hsg_custom_exam_draft_v1`: đề tự soạn & bản nháp (`custom-exam.js`).
+  - `hsg_exam_sets_v1` & `hsg_exam_sets_active_id_v1`: metadata, mốc trang, đề KaTeX, điểm số & ghi chú của Kho Bộ Đề Riêng (`js/exam-sets-store.js` — tách biệt khỏi `PROBLEMS`).
+  - `IndexedDB` `hsg_exam_sets_pdf_db_v1` (objectStore `pdfBlobs`): lưu binary PDF nặng cục bộ trên máy qua `HsgPdfBlobStore` (không đồng bộ lên Firestore hay JSON sao lưu).
   - `hsg_gemini_api_key`: Gemini API key do người dùng tự lưu trên máy (tuyệt đối không sync/commit).
 - **Đồng bộ đám mây (Firebase Auth Google + Firestore)**:
   - Đường dẫn Firestore: `users/{uid}/studyos/{section}` (dùng chung collection với `studyos-2027`).
-  - Các document của app HSG Toán: `hsg_progress` (kèm `topicSummary` 6 chuyên đề), `hsg_custom_problems` (tự động chia mảnh `hsg_custom_problems_c*` nếu vượt `700 KB`), `hsg_diagrams` (tự động chia mảnh `hsg_diagrams_c*` nếu vượt `700 KB`), và hộp thư trung gian `hsg_exam_inbox` (đẩy kết quả đề thi thử sang StudyOS 2027).
-- **Tính năng đang lên kế hoạch (`docs/plans/megaplan-exam-sets.md`) — Kho Bộ Đề Riêng**:
-  - Sắp triển khai theo lộ trình 5 Phase: tách biệt hoàn toàn khỏi `PROBLEMS`; dự kiến dùng `localStorage` `hsg_exam_sets_v1` (metadata + đề KaTeX), `IndexedDB` `hsg_exam_sets_pdf_db_v1` (binary PDF nặng trên máy), CDN `pdf-lib 1.17.1` (cắt/ghép PDF), và document Firestore riêng `hsg_exam_sets` (`_c* <= 700 KB`).
+  - Các document của app HSG Toán: `hsg_progress` (kèm `topicSummary` 6 chuyên đề), `hsg_custom_problems` (tự động chia mảnh `hsg_custom_problems_c*` nếu vượt `700 KB`), `hsg_diagrams` (tự động chia mảnh `hsg_diagrams_c*` nếu vượt `700 KB`), `hsg_exam_sets` (Kho Bộ Đề Riêng, tự động chia mảnh `hsg_exam_sets_c* <= 700 KB`), và hộp thư trung gian `hsg_exam_inbox` (đẩy kết quả đề thi thử sang StudyOS 2027).
+- **Lộ trình Kho Bộ Đề Riêng (`docs/plans/megaplan-exam-sets.md`)**:
+  - Đã hoàn thành Phase 1 (Store + IndexedDB + Sync `hsg_exam_sets` + điều hướng Sidebar & UI Kho Bộ Đề Riêng); các Phase 2–5 tiếp tục bổ sung trình tách PDF (`pdf-lib 1.17.1`), trình xem/in 2 mặt tự chèn trang trắng, nhập đề KaTeX và kiểm thử tổng toàn diện.
 - **Triển khai**: GitHub Pages phục vụ trực tiếp từ nhánh `main`. Phải tăng `?v=N` trong `index.html` mỗi khi sửa CSS hoặc JS.
 
 ---
@@ -36,16 +38,18 @@ Trang web Ngân hàng 130+ bài toán chọn lọc ôn thi Học sinh giỏi To�
 
 | Khu vực | File | Vai trò & Điểm cần đọc trước |
 |---|---|---|
-| Giao diện chính & Modals | `index.html` | Sidebar StudyOS shell (countdown 27/01/2027, tiến độ, 6 chuyên đề, bộ lọc, Cloud Sync, sao lưu JSON), modal chi tiết bài toán, modal tạo đề thi thử (`exam-generator-modal`), modal tự soạn đề, trình nhập đề, sửa hình vẽ, soi PDF nguồn. |
+| Giao diện chính & Modals | `index.html` | Sidebar StudyOS shell (countdown 27/01/2027, tiến độ, 6 chuyên đề, nút chuyển **Kho Bộ Đề Riêng**, bộ lọc, Cloud Sync, sao lưu JSON), `#bank-workspace-view` & `#exam-sets-workspace-view`, các modal ngân hàng & tạo đề. |
 | Dữ liệu 6 chuyên đề & Ngân hàng đề | `js/data-problems.js`, `js/data-diagrams.js` | Mảng `TOPICS` (`cd1`–`cd6`), mảng `PROBLEMS`, và dữ liệu SVG hình minh họa gốc. |
-| Lưu trữ & Cầu nối Sync | `js/storage.js` | Quản lý `problemStatus`, `problemNotes`, `diagramOverrides`, xuất/nhập JSON, tính `computeHsgTopicSummary()`, expose `window.getSyncState()`, `window.applyRemoteSyncState()` (bảo vệ ảnh cục bộ khi hợp nhất), `window.triggerCloudSave()`. |
-| Logic giao diện & Công thức toán | `js/app.js` | Render KaTeX (`renderAllMath`), sidebar, danh sách bài toán, bộ lọc điểm yếu, đồng hồ 120 phút, modal ghi chú. |
+| Kho dữ liệu Bộ Đề Riêng & IndexedDB | `js/exam-sets-store.js` | Quản lý `examSets` (`hsg_exam_sets_v1`), wrapper IndexedDB `HsgPdfBlobStore` (`hsg_exam_sets_pdf_db_v1`), CRUD bộ đề & đề con, thống kê tiến độ/ĐTB, bốc đề ngẫu nhiên, cầu nối `getExamSetsSyncPayload()` & `mergeRemoteExamSets()`. |
+| Giao diện Kho Bộ Đề Riêng | `js/exam-sets-ui.js` | Chuyển view `switchWorkspaceMode('bank' \| 'exam-sets')`, render `#exam-sets-workspace-view` (switcher bộ đề, thẻ tiến độ, cảnh báo thiếu PDF, bộ lọc không sticky, thẻ đề với điểm/ghi chú/trạng thái, modal tạo/sửa bộ & thêm đề lẻ, hook sẵn sàng cho Phase 2–4). |
+| Lưu trữ & Cầu nối Sync | `js/storage.js` | Quản lý `problemStatus`, `problemNotes`, `diagramOverrides`, xuất/nhập JSON (gồm cả `examSets`), tính `computeHsgTopicSummary()`, expose `window.getSyncState()`, `window.applyRemoteSyncState()` (bảo vệ ảnh cục bộ khi hợp nhất), `window.triggerCloudSave()`. |
+| Logic giao diện & Công thức toán | `js/app.js` | Render KaTeX (`renderAllMath`), sidebar (tự chuyển về `'bank'` khi chọn chuyên đề/lọc), danh sách bài toán, bộ lọc điểm yếu, đồng hồ 120 phút, modal ghi chú, gọi `initExamSetsUI()`. |
 | Tạo đề thi thử & Xuất PDF Vector | `js/mock-exam.js` | Chọn 6 câu đủ 6 chuyên đề (`EXAM_SLOTS`), đổi lẻ từng câu, zoom/fit trang A4, xuất PDF vector qua cửa sổ in (`css/exam-print.css`), đánh dấu đã làm xong (`markGeneratedExamAsReview`), mini-modal **Gửi kết quả sang StudyOS 2027** (`openSendExamToStudyOSModal`, đẩy `hsg_exam_inbox` hoặc fallback URL `?quickAdd=exam`). |
 | Trình tự soạn đề thủ công | `js/custom-exam.js` | Tách câu thành từng phần/ý nhỏ (`parseProblemParts`), chia điểm tự động theo thang `4-4-3-3-3-3`, nạp vào khung đề thi thử. |
 | Trình nhập đề thông minh | `js/importer.js` | Master prompt cho Gemini, dán JSON kiểm tra trùng lặp toán học (`computeSimilarity`), quản lý bài tự thêm (`customProblems`) và tự động dọn trường `.diagram` trùng lặp khi tải. |
 | Quản lý hình minh họa | `js/diagrams-modal.js` | Dán ảnh (`Ctrl+V` / Snipping Tool, nén JPEG 800px nền trắng) hoặc chỉnh SVG minh họa; lưu ảnh bài tự thêm vào `customProblems` thay vì nhân đôi sang `diagramOverrides`. |
-| Đồng bộ Firebase & Mobile Drawer | `js/sync.js` | Đăng nhập Google, sync 2 chiều độc lập 3 khối (`hsg_progress` kèm `topicSummary`, `hsg_custom_problems`, `hsg_diagrams`), làm sạch giá trị chuẩn Firestore, tự động chia mảnh `<= 700 KB` (`_c1`, `_c2`...), hiển thị mã lỗi chi tiết trên UI, expose `isHsgCloudSignedIn()` & `pushExamToStudyOSInbox()` ghi vào `hsg_exam_inbox`, xử lý nút menu mobile. |
-| Stylesheets | `css/style.css`, `css/exam-print.css`, `css/mobile.css` | Giao diện dark đồng bộ StudyOS, định dạng trang in A4 PDF vector, responsive mobile & hiển thị chi tiết lỗi đồng bộ. |
+| Đồng bộ Firebase & Mobile Drawer | `js/sync.js` | Đăng nhập Google, sync 2 chiều độc lập 4 khối (`hsg_progress` kèm `topicSummary`, `hsg_custom_problems`, `hsg_diagrams`, `hsg_exam_sets`), làm sạch giá trị chuẩn Firestore, tự động chia mảnh `<= 700 KB` (`_c1`, `_c2`...), hiển thị mã lỗi chi tiết trên UI, expose `isHsgCloudSignedIn()` & `pushExamToStudyOSInbox()` ghi vào `hsg_exam_inbox`, xử lý nút menu mobile. |
+| Stylesheets | `css/style.css`, `css/exam-print.css`, `css/mobile.css`, `css/exam-sets.css` | Giao diện dark đồng bộ StudyOS, định dạng trang in A4 PDF vector, responsive mobile, và giao diện Kho Bộ Đề Riêng (`css/exam-sets.css`). |
 | PWA Metadata | `manifest.json` | Cấu hình PWA cho HSG Toán TP.HCM. |
 | Tài liệu kế hoạch nhiều Phase | `docs/plans/` | Megaplan & 5 Phase chi tiết cho Kho Bộ Đề Riêng (`megaplan-exam-sets.md`, `phase-1-exam-sets-foundation.md` .. `phase-5-full-qa-stabilization.md`). |
 

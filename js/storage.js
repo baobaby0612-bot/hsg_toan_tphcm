@@ -101,8 +101,10 @@ function checkAndShowRestoreBanner() {
     Array.isArray(customProblems) &&
     customProblems.length > 0;
   const hasDiagOverrides = diagramOverrides && Object.keys(diagramOverrides).length > 0;
+  const hasExamSets =
+    typeof window.getVisibleExamSets === 'function' && window.getVisibleExamSets().length > 0;
 
-  if (!hasDoneOrReview && !hasNotes && !hasCustom && !hasDiagOverrides) {
+  if (!hasDoneOrReview && !hasNotes && !hasCustom && !hasDiagOverrides && !hasExamSets) {
     banner.classList.remove('hidden');
   } else {
     banner.classList.add('hidden');
@@ -175,13 +177,14 @@ function exportProgressJSON() {
   updateBackupStatusUI();
 
   const data = {
-    version: 2,
+    version: 3,
     problemStatus,
     problemNotes,
     customProblems: typeof customProblems !== 'undefined' ? customProblems : [],
     diagramOverrides,
     mockExamCounter: typeof mockExamCounter === 'number' ? mockExamCounter : 0,
     customExams: typeof customExams !== 'undefined' ? customExams : [],
+    examSets: typeof window.getExamSetsSyncPayload === 'function' ? window.getExamSetsSyncPayload() : [],
     exportedAt: lastBackupAt
   };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -208,6 +211,12 @@ function importProgressJSON(event) {
       let restoredStatusCount = 0;
       let restoredCustomCount = 0;
       let restoredDiagCount = 0;
+      let restoredExamSetsCount = 0;
+
+      if (Array.isArray(data.examSets) && typeof window.mergeRemoteExamSets === 'function') {
+        window.mergeRemoteExamSets(data.examSets, { forceRestoreDeleted: true });
+        restoredExamSetsCount = data.examSets.filter((s) => s && !s.deleted).length;
+      }
 
       if (Array.isArray(data.customProblems) && typeof customProblems !== 'undefined') {
         data.customProblems.forEach((cp) => {
@@ -260,11 +269,16 @@ function importProgressJSON(event) {
       renderTopicSidebar();
       renderProblems();
       if (typeof updateCuratedStatsUI === 'function') updateCuratedStatsUI();
+      if (typeof window.updateExamSetsSidebarBadge === 'function') window.updateExamSetsSidebarBadge();
+      if (window.activeWorkspaceMode === 'exam-sets' && typeof window.renderExamSetsWorkspace === 'function') {
+        window.renderExamSetsWorkspace();
+      }
       window.triggerCloudSave();
 
       if (typeof showToast === 'function') {
+        const extraSets = restoredExamSetsCount > 0 ? `, ${restoredExamSetsCount} bộ đề riêng` : '';
         showToast(
-          `Khôi phục thành công: ${restoredStatusCount} bài tiến độ, ${restoredCustomCount} bài tự thêm, ${restoredDiagCount} hình vẽ!`,
+          `Khôi phục thành công: ${restoredStatusCount} bài tiến độ, ${restoredCustomCount} bài tự thêm, ${restoredDiagCount} hình vẽ${extraSets}!`,
           'success'
         );
       }
@@ -305,11 +319,16 @@ window.getSyncState = () => ({
     typeof currentMockExam !== 'undefined' && Array.isArray(currentMockExam)
       ? currentMockExam.map((p) => p?.id || '')
       : [],
+  examSets: typeof window.getExamSetsSyncPayload === 'function' ? window.getExamSetsSyncPayload() : [],
   topicSummary: computeHsgTopicSummary()
 });
 
 window.applyRemoteSyncState = (data) => {
   if (!data || typeof data !== 'object') return;
+
+  if (Array.isArray(data.examSets) && typeof window.mergeRemoteExamSets === 'function') {
+    window.mergeRemoteExamSets(data.examSets);
+  }
 
   if (Array.isArray(data.customProblems) && typeof customProblems !== 'undefined') {
     let customListChanged = false;
@@ -415,6 +434,7 @@ window.applyRemoteSyncState = (data) => {
   renderTopicSidebar();
   renderProblems();
   if (typeof updateCuratedStatsUI === 'function') updateCuratedStatsUI();
+  if (typeof window.updateExamSetsSidebarBadge === 'function') window.updateExamSetsSidebarBadge();
   checkAndShowRestoreBanner();
 
   if (activeModalProblemId) {

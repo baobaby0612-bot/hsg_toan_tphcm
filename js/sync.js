@@ -44,8 +44,8 @@ let pushTimer = null;
 let isApplyingRemote = false;
 let isPushing = false;
 let queuedPush = null;
-const lastKnownChunkCount = { hsg_custom_problems: 1, hsg_diagrams: 1 };
-const snapshotSeq = { hsg_custom_problems: 0, hsg_diagrams: 0 };
+const lastKnownChunkCount = { hsg_custom_problems: 1, hsg_diagrams: 1, hsg_exam_sets: 1 };
+const snapshotSeq = { hsg_custom_problems: 0, hsg_diagrams: 0, hsg_exam_sets: 0 };
 
 const textEncoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
 
@@ -392,6 +392,136 @@ async function cleanDiagramOverridesForCloud(rawOverrides, cleanedCustomProblems
   return { map: cleaned, compressedCount, droppedMediaCount };
 }
 
+function stripBinaryPropsFromObject(obj) {
+  if (obj === null || obj === undefined) return obj;
+  if (Array.isArray(obj)) return obj.map(stripBinaryPropsFromObject);
+  if (typeof obj === 'object') {
+    const out = {};
+    const forbidden = new Set(['blob', 'arrayBuffer', 'pdfDoc', 'file']);
+    for (const [k, v] of Object.entries(obj)) {
+      if (forbidden.has(k)) continue;
+      if (typeof Blob !== 'undefined' && v instanceof Blob) continue;
+      if (typeof ArrayBuffer !== 'undefined' && (v instanceof ArrayBuffer || ArrayBuffer.isView(v))) continue;
+      out[k] = stripBinaryPropsFromObject(v);
+    }
+    return out;
+  }
+  return obj;
+}
+
+async function cleanExamSetsForCloud(rawSets) {
+  const list = Array.isArray(rawSets) ? rawSets : [];
+  const cleaned = [];
+  let compressedCount = 0;
+  let droppedMediaCount = 0;
+
+  for (const rawSet of list) {
+    if (!rawSet || typeof rawSet !== 'object' || !rawSet.id) continue;
+    const setObj = stripBinaryPropsFromObject(rawSet);
+
+    if (!setObj.deleted && Array.isArray(setObj.exams)) {
+      const cleanExams = [];
+      for (const ex of setObj.exams) {
+        if (!ex || typeof ex !== 'object' || !ex.id) continue;
+        const exCopy = { ...ex };
+        if (Array.isArray(exCopy.questions)) {
+          const cleanQs = [];
+          for (const q of exCopy.questions) {
+            if (!q || typeof q !== 'object') continue;
+            const qCopy = { ...q };
+            if (typeof qCopy.diagramImg === 'string' && qCopy.diagramImg) {
+              const res = await recompressDataUrlIfOversized(qCopy.diagramImg, MAX_SINGLE_IMG_BYTES);
+              qCopy.diagramImg = res.dataUrl;
+              if (res.compressed) compressedCount++;
+              if (res.dropped) droppedMediaCount++;
+            }
+            cleanQs.push(qCopy);
+          }
+          exCopy.questions = cleanQs;
+        }
+        cleanExams.push(exCopy);
+      }
+      setObj.exams = cleanExams;
+    } else if (setObj.deleted) {
+      setObj.exams = [];
+      setObj.pdfMeta = null;
+    }
+
+    const safeSet = sanitizeForFirestore(setObj);
+    if (safeSet && safeSet.id) cleaned.push(safeSet);
+  }
+
+  return { items: cleaned, compressedCount, droppedMediaCount };
+}
+
+function packExamSetsChunks(items, meta, maxBytes = MAX_DOC_BYTES) {
+  const list = Array.isArray(items) ? items : [];
+  const safeLimit = Math.max(16 * 1024, maxBytes - 512);
+  const expanded = [];
+  let droppedMediaCount = 0;
+  let skippedCount = 0;
+
+  const makeSingleDoc = (item) => buildChunkSkeleton('examSets', [item], 0, MAX_CHUNKS_PER_SECTION, meta);
+
+  for (const setItem of list) {
+    if (!setItem || typeof setItem !== 'object') continue;
+    if (utf8ByteSize(makeSingleDoc(setItem)) <= safeLimit) {
+      expanded.push(setItem);
+      continue;
+    }
+
+    // Split large ExamSet across exam slices if a single set exceeds safeLimit
+    const baseSet = { ...setItem, exams: [], examSlicePart: true };
+    const exams = Array.isArray(setItem.exams) ? setItem.exams : [];
+    if (exams.length === 0) {
+      skippedCount++;
+      continue;
+    }
+
+    let currentSlice = [];
+    for (const rawEx of exams) {
+      let ex = rawEx;
+      const singleExDoc = makeSingleDoc({ ...baseSet, exams: [ex] });
+      if (utf8ByteSize(singleExDoc) > safeLimit) {
+        const strippedQs = Array.isArray(ex.questions)
+          ? ex.questions.map((q) => {
+              if (q && q.diagramImg) {
+                droppedMediaCount++;
+                return { ...q, diagramImg: '' };
+              }
+              return q;
+            })
+          : [];
+        ex = { ...ex, questions: strippedQs };
+        if (utf8ByteSize(makeSingleDoc({ ...baseSet, exams: [ex] })) > safeLimit) {
+          skippedCount++;
+          continue;
+        }
+      }
+
+      if (currentSlice.length > 0) {
+        const candDoc = makeSingleDoc({ ...baseSet, exams: [...currentSlice, ex] });
+        if (utf8ByteSize(candDoc) > safeLimit) {
+          expanded.push({ ...baseSet, exams: currentSlice });
+          currentSlice = [];
+        }
+      }
+      currentSlice.push(ex);
+    }
+
+    if (currentSlice.length > 0) {
+      expanded.push({ ...baseSet, exams: currentSlice });
+    }
+  }
+
+  const packed = packArrayChunks(expanded, 'examSets', meta, maxBytes);
+  return {
+    chunks: packed.chunks,
+    droppedMediaCount: packed.droppedMediaCount + droppedMediaCount,
+    skippedCount: packed.skippedCount + skippedCount
+  };
+}
+
 function buildChunkSkeleton(fieldName, emptyVal, index, totalPlaceholder, meta) {
   return {
     [fieldName]: emptyVal,
@@ -681,6 +811,49 @@ async function loadSectionWithChunks(rootName, rootData, readDocFn = null) {
     };
   }
 
+  if (rootName === 'hsg_exam_sets') {
+    const mergedSetMap = new Map();
+    const addExamSets = (arr) => {
+      if (!Array.isArray(arr)) return;
+      arr.forEach((setItem) => {
+        if (!setItem || typeof setItem !== 'object' || !setItem.id) return;
+        const cleanSet = { ...setItem };
+        delete cleanSet.examSlicePart;
+        const existing = mergedSetMap.get(cleanSet.id);
+        if (!existing) {
+          mergedSetMap.set(cleanSet.id, cleanSet);
+        } else {
+          const examMap = new Map();
+          (Array.isArray(existing.exams) ? existing.exams : []).forEach((ex) => {
+            if (ex && ex.id) examMap.set(ex.id, ex);
+          });
+          (Array.isArray(cleanSet.exams) ? cleanSet.exams : []).forEach((ex) => {
+            if (!ex || !ex.id) return;
+            const prevEx = examMap.get(ex.id);
+            if (!prevEx || (Number(ex.updatedAt) || 0) >= (Number(prevEx.updatedAt) || 0)) {
+              examMap.set(ex.id, ex);
+            }
+          });
+          const pickNewer = (Number(cleanSet.updatedAt) || 0) >= (Number(existing.updatedAt) || 0);
+          mergedSetMap.set(cleanSet.id, {
+            ...(pickNewer ? cleanSet : existing),
+            exams: Array.from(examMap.values())
+          });
+        }
+      });
+    };
+    addExamSets(rootData.examSets);
+    extraSnaps.forEach((snap) => {
+      if (snap && snap.exists && snap.exists()) {
+        addExamSets(snap.data()?.examSets);
+      }
+    });
+    return {
+      ...rootData,
+      examSets: Array.from(mergedSetMap.values())
+    };
+  }
+
   return rootData;
 }
 
@@ -716,6 +889,7 @@ async function pushAllToCloud(showDoneToast = false) {
       state.diagramOverrides,
       customCleaned.items
     );
+    const examSetsCleaned = await cleanExamSetsForCloud(state.examSets);
 
     const customPacked = packArrayChunks(
       customCleaned.items,
@@ -726,6 +900,11 @@ async function pushAllToCloud(showDoneToast = false) {
     const diagPacked = packMapChunks(
       diagCleaned.map,
       'diagramOverrides',
+      meta,
+      MAX_DOC_BYTES
+    );
+    const examSetsPacked = packExamSetsChunks(
+      examSetsCleaned.items,
       meta,
       MAX_DOC_BYTES
     );
@@ -745,6 +924,11 @@ async function pushAllToCloud(showDoneToast = false) {
         name: 'hsg_diagrams',
         label: 'Hình minh họa',
         run: () => writeChunkedSection('hsg_diagrams', diagPacked.chunks)
+      },
+      {
+        name: 'hsg_exam_sets',
+        label: 'Kho Bộ Đề Riêng',
+        run: () => writeChunkedSection('hsg_exam_sets', examSetsPacked.chunks)
       }
     ];
 
@@ -762,23 +946,36 @@ async function pushAllToCloud(showDoneToast = false) {
       }
     });
 
-    const totalCompressed = customCleaned.compressedCount + diagCleaned.compressedCount;
+    const totalCompressed =
+      customCleaned.compressedCount +
+      diagCleaned.compressedCount +
+      examSetsCleaned.compressedCount;
     const totalDropped =
       customCleaned.droppedMediaCount +
       diagCleaned.droppedMediaCount +
+      examSetsCleaned.droppedMediaCount +
       customPacked.droppedMediaCount +
-      diagPacked.droppedMediaCount;
-    const totalSkipped = customPacked.skippedCount + diagPacked.skippedCount;
+      diagPacked.droppedMediaCount +
+      examSetsPacked.droppedMediaCount;
+    const totalSkipped =
+      customPacked.skippedCount +
+      diagPacked.skippedCount +
+      examSetsPacked.skippedCount;
 
     if (failed.length === 0) {
       clearSyncErrorDetail();
       setSyncStatus('● Đã đồng bộ', 'ok');
 
-      const totalChunks = 1 + customPacked.chunks.length + diagPacked.chunks.length;
+      const totalChunks =
+        1 +
+        customPacked.chunks.length +
+        diagPacked.chunks.length +
+        examSetsPacked.chunks.length;
       const totalBytes =
         utf8ByteSize(progressPayload) +
         customPacked.chunks.reduce((s, c) => s + utf8ByteSize(c), 0) +
-        diagPacked.chunks.reduce((s, c) => s + utf8ByteSize(c), 0);
+        diagPacked.chunks.reduce((s, c) => s + utf8ByteSize(c), 0) +
+        examSetsPacked.chunks.reduce((s, c) => s + utf8ByteSize(c), 0);
       const statusEl = document.getElementById('sync-status-text');
       if (statusEl) {
         statusEl.title = `Đã đồng bộ ${Math.round(totalBytes / 1024)} KB (${totalChunks} gói tài liệu)`;
@@ -790,9 +987,13 @@ async function pushAllToCloud(showDoneToast = false) {
             `Đã đồng bộ lên đám mây (${totalCompressed} ảnh đã tối ưu, ${totalDropped} ảnh quá lớn không thể nén thêm).`,
             'warning'
           );
-        } else if (customPacked.chunks.length > 1 || diagPacked.chunks.length > 1) {
+        } else if (
+          customPacked.chunks.length > 1 ||
+          diagPacked.chunks.length > 1 ||
+          examSetsPacked.chunks.length > 1
+        ) {
           notify(
-            `Đã đồng bộ trọn vẹn tiến độ & hình ảnh lên đám mây (chia ${totalChunks} gói an toàn)!`,
+            `Đã đồng bộ trọn vẹn tiến độ & kho bộ đề lên đám mây (chia ${totalChunks} gói an toàn)!`,
             'success'
           );
         } else {
@@ -858,13 +1059,18 @@ async function startCloudSync() {
   setSyncStatus('↻ Đang kết nối...', 'syncing');
 
   try {
-    const [progSnap, customSnap, diagSnap] = await Promise.all([
+    const [progSnap, customSnap, diagSnap, examSetsSnap] = await Promise.all([
       getDoc(getUserDocRef('hsg_progress')),
       getDoc(getUserDocRef('hsg_custom_problems')),
-      getDoc(getUserDocRef('hsg_diagrams'))
+      getDoc(getUserDocRef('hsg_diagrams')),
+      getDoc(getUserDocRef('hsg_exam_sets'))
     ]);
 
-    const hasCloudData = progSnap.exists() || customSnap.exists() || diagSnap.exists();
+    const hasCloudData =
+      progSnap.exists() ||
+      customSnap.exists() ||
+      diagSnap.exists() ||
+      examSetsSnap.exists();
     let initialSyncOk = true;
 
     if (!hasCloudData) {
@@ -874,12 +1080,14 @@ async function startCloudSync() {
         notify('Đã đồng bộ toàn bộ tiến độ HSG Toán hiện có lên đám mây!', 'success');
       }
     } else {
-      const [customData, diagData] = await Promise.all([
+      const [customData, diagData, examSetsData] = await Promise.all([
         customSnap.exists() ? loadSectionWithChunks('hsg_custom_problems', customSnap.data()) : null,
-        diagSnap.exists() ? loadSectionWithChunks('hsg_diagrams', diagSnap.data()) : null
+        diagSnap.exists() ? loadSectionWithChunks('hsg_diagrams', diagSnap.data()) : null,
+        examSetsSnap.exists() ? loadSectionWithChunks('hsg_exam_sets', examSetsSnap.data()) : null
       ]);
       if (customData) applyRemoteChunk(customData);
       if (diagData) applyRemoteChunk(diagData);
+      if (examSetsData) applyRemoteChunk(examSetsData);
       if (progSnap.exists()) applyRemoteChunk(progSnap.data());
     }
 
@@ -891,7 +1099,11 @@ async function startCloudSync() {
           const data = snap.data();
           if (!data || data.clientId === CLIENT_ID) return;
 
-          if (name === 'hsg_custom_problems' || name === 'hsg_diagrams') {
+          if (
+            name === 'hsg_custom_problems' ||
+            name === 'hsg_diagrams' ||
+            name === 'hsg_exam_sets'
+          ) {
             const mySeq = ++snapshotSeq[name];
             try {
               const fullData = await loadSectionWithChunks(name, data);
@@ -921,7 +1133,8 @@ async function startCloudSync() {
     unsubscribers.push(
       listenDoc('hsg_progress'),
       listenDoc('hsg_custom_problems'),
-      listenDoc('hsg_diagrams')
+      listenDoc('hsg_diagrams'),
+      listenDoc('hsg_exam_sets')
     );
 
     if (initialSyncOk) {

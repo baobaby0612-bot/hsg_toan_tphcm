@@ -69,8 +69,9 @@ function renderTopicSidebar() {
   const container = document.getElementById('topic-list');
   if (!container) return;
 
+  const isBankMode = window.activeWorkspaceMode !== 'exam-sets';
   const allDone = PROBLEMS.filter((p) => problemStatus[p.id] === 'done').length;
-  const allActive = currentTopic === 'all' && !weaknessOnly;
+  const allActive = isBankMode && currentTopic === 'all' && !weaknessOnly;
 
   const allBtn = `
     <button onclick="selectTopic('all')" class="nav-item ${allActive ? 'active' : ''}">
@@ -85,7 +86,7 @@ function renderTopicSidebar() {
   const topicBtns = TOPICS.map((t) => {
     const count = PROBLEMS.filter((p) => p.topic === t.id).length;
     const doneCount = PROBLEMS.filter((p) => p.topic === t.id && problemStatus[p.id] === 'done').length;
-    const isActive = currentTopic === t.id && !weaknessOnly;
+    const isActive = isBankMode && currentTopic === t.id && !weaknessOnly;
     return `
       <button onclick="selectTopic('${t.id}')" class="nav-item ${isActive ? 'active' : ''}">
         <span class="nav-item-left">
@@ -101,6 +102,9 @@ function renderTopicSidebar() {
 }
 
 function selectTopic(topicId) {
+  if (window.activeWorkspaceMode === 'exam-sets' && typeof window.switchWorkspaceMode === 'function') {
+    window.switchWorkspaceMode('bank', true);
+  }
   currentTopic = topicId;
   weaknessOnly = false;
   const weakBtn = document.getElementById('btn-weakness');
@@ -135,6 +139,11 @@ function selectTopic(topicId) {
 }
 
 function quickFilterWeakness() {
+  const wasExamSets = window.activeWorkspaceMode === 'exam-sets';
+  if (wasExamSets && typeof window.switchWorkspaceMode === 'function') {
+    window.switchWorkspaceMode('bank', true);
+    weaknessOnly = false;
+  }
   weaknessOnly = !weaknessOnly;
   const btn = document.getElementById('btn-weakness');
   document.body.classList.remove('mobile-menu-open');
@@ -169,6 +178,11 @@ function quickFilterWeakness() {
 function quickFilterByStatus(statusValue) {
   const selectEl = document.getElementById('status-filter');
   if (!selectEl) return;
+  if (window.activeWorkspaceMode === 'exam-sets' && typeof window.switchWorkspaceMode === 'function') {
+    selectEl.value = statusValue;
+    window.switchWorkspaceMode('bank', false);
+    return;
+  }
   selectEl.value = selectEl.value === statusValue ? 'all' : statusValue;
   document.body.classList.remove('mobile-menu-open');
   renderProblems();
@@ -630,6 +644,7 @@ function initApp() {
   });
 
   loadFromLocalStorageFallback();
+  if (typeof window.initExamSetsUI === 'function') window.initExamSetsUI();
 
   updateCountdown();
   renderTopicSidebar();

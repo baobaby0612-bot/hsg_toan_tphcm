@@ -21,6 +21,7 @@
   <link rel="stylesheet" href="css/style.css?v=4" />
   <link rel="stylesheet" href="css/exam-print.css?v=3" />
   <link rel="stylesheet" href="css/mobile.css?v=5" />
+  <link rel="stylesheet" href="css/exam-sets.css?v=1" />
 </head>
 <body>
   <div class="app-shell">
@@ -77,6 +78,22 @@
         </div>
         <nav id="topic-list" class="nav-menu">
           <!-- Populated by js/app.js -->
+        </nav>
+      </div>
+
+      <!-- KHO BỘ ĐỀ RIÊNG -->
+      <div class="sidebar-section">
+        <div class="section-head">
+          <span class="footer-label">Kho đề thi trọn bộ</span>
+        </div>
+        <nav class="nav-menu">
+          <button onclick="switchWorkspaceMode('exam-sets')" id="nav-btn-exam-sets" class="nav-item">
+            <span class="nav-item-left">
+              <i class="fa-solid fa-layer-group"></i>
+              <span class="nav-item-text">Kho Bộ Đề Riêng</span>
+            </span>
+            <span class="nav-count" id="exam-sets-sidebar-count">0/0</span>
+          </button>
         </nav>
       </div>
 
@@ -170,64 +187,68 @@
 
       <!-- SCROLLABLE WORKSPACE BODY -->
       <div id="workspace-scroll" class="workspace-scroll">
-        <!-- Smart Progress Restore Banner -->
-        <div id="restore-progress-banner" class="hidden restore-banner">
-          <div class="restore-banner-text">
-            <div class="restore-banner-title">
-              <i class="fa-solid fa-clock-rotate-left mr-1"></i>Tiến độ trên máy này đang ở 0%?
+        <div id="bank-workspace-view">
+          <!-- Smart Progress Restore Banner -->
+          <div id="restore-progress-banner" class="hidden restore-banner">
+            <div class="restore-banner-text">
+              <div class="restore-banner-title">
+                <i class="fa-solid fa-clock-rotate-left mr-1"></i>Tiến độ trên máy này đang ở 0%?
+              </div>
+              <p class="restore-banner-desc">
+                Bạn có thể <strong>Đăng nhập Google</strong> ở góc dưới sidebar để tự động tải tiến độ từ đám mây, hoặc nạp file sao lưu <code>.json</code> cũ.
+              </p>
             </div>
-            <p class="restore-banner-desc">
-              Bạn có thể <strong>Đăng nhập Google</strong> ở góc dưới sidebar để tự động tải tiến độ từ đám mây, hoặc nạp file sao lưu <code>.json</code> cũ.
-            </p>
+            <div class="flex items-center gap-2">
+              <label class="btn-primary btn-sm btn-emerald cursor-pointer">
+                <i class="fa-solid fa-folder-open"></i> Nạp file (.json)
+                <input type="file" accept=".json" onchange="importProgressJSON(event)" class="hidden" />
+              </label>
+              <button onclick="dismissRestoreBanner()" class="btn-ghost btn-sm">Để sau</button>
+            </div>
           </div>
-          <div class="flex items-center gap-2">
-            <label class="btn-primary btn-sm btn-emerald cursor-pointer">
-              <i class="fa-solid fa-folder-open"></i> Nạp file (.json)
-              <input type="file" accept=".json" onchange="importProgressJSON(event)" class="hidden" />
-            </label>
-            <button onclick="dismissRestoreBanner()" class="btn-ghost btn-sm">Để sau</button>
+
+          <!-- Search & Filter Toolbar -->
+          <div class="filter-toolbar">
+            <div class="search-wrap">
+              <i class="fa-solid fa-magnifying-glass"></i>
+              <input
+                type="text"
+                id="search-input"
+                oninput="renderProblems()"
+                placeholder="Tìm theo mã đề (Đề 06, Đề 17...), từ khóa (tiệm cận, nhị diện, Benford...)"
+              />
+            </div>
+            <div class="filter-controls">
+              <select id="status-filter" onchange="renderProblems()">
+                <option value="all">Tất cả trạng thái</option>
+                <option value="todo">⏳ Chưa làm</option>
+                <option value="review">⚠️ Cần xem lại</option>
+                <option value="done">✅ Đã thành thạo</option>
+              </select>
+              <select id="type-filter" onchange="renderProblems()">
+                <option value="all">Mọi mức độ</option>
+                <option value="key">⭐ Cực sát đề TP.HCM</option>
+                <option value="tuluan">✍️ Câu gốc Tự luận</option>
+                <option value="custom">✨ Bài nạp từ kho</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Active Topic Description Banner -->
+          <div id="topic-banner" class="topic-banner">
+            <div>
+              <h2 id="banner-title">Tất cả chuyên đề chọn lọc (Nguyên văn 100% đề gốc & Hình vẽ)</h2>
+              <p id="banner-desc">Đề bài trình bày nguyên văn 100% kèm hình minh họa. Phần định hướng tư duy ẩn mặc định để bạn tự rèn bản lĩnh làm bài tự luận.</p>
+            </div>
+          </div>
+
+          <!-- Dynamic Problem Cards Container -->
+          <div id="problems-container" class="problems-grid">
+            <!-- Populated by js/app.js -->
           </div>
         </div>
 
-        <!-- Search & Filter Toolbar -->
-        <div class="filter-toolbar">
-          <div class="search-wrap">
-            <i class="fa-solid fa-magnifying-glass"></i>
-            <input
-              type="text"
-              id="search-input"
-              oninput="renderProblems()"
-              placeholder="Tìm theo mã đề (Đề 06, Đề 17...), từ khóa (tiệm cận, nhị diện, Benford...)"
-            />
-          </div>
-          <div class="filter-controls">
-            <select id="status-filter" onchange="renderProblems()">
-              <option value="all">Tất cả trạng thái</option>
-              <option value="todo">⏳ Chưa làm</option>
-              <option value="review">⚠️ Cần xem lại</option>
-              <option value="done">✅ Đã thành thạo</option>
-            </select>
-            <select id="type-filter" onchange="renderProblems()">
-              <option value="all">Mọi mức độ</option>
-              <option value="key">⭐ Cực sát đề TP.HCM</option>
-              <option value="tuluan">✍️ Câu gốc Tự luận</option>
-              <option value="custom">✨ Bài nạp từ kho</option>
-            </select>
-          </div>
-        </div>
-
-        <!-- Active Topic Description Banner -->
-        <div id="topic-banner" class="topic-banner">
-          <div>
-            <h2 id="banner-title">Tất cả chuyên đề chọn lọc (Nguyên văn 100% đề gốc & Hình vẽ)</h2>
-            <p id="banner-desc">Đề bài trình bày nguyên văn 100% kèm hình minh họa. Phần định hướng tư duy ẩn mặc định để bạn tự rèn bản lĩnh làm bài tự luận.</p>
-          </div>
-        </div>
-
-        <!-- Dynamic Problem Cards Container -->
-        <div id="problems-container" class="problems-grid">
-          <!-- Populated by js/app.js -->
-        </div>
+        <div id="exam-sets-workspace-view" class="hidden"></div>
       </div>
     </main>
   </div>
@@ -891,12 +912,14 @@
   <!-- MODULAR SCRIPTS -->
   <script src="js/data-diagrams.js?v=3"></script>
   <script src="js/data-problems.js?v=3"></script>
-  <script src="js/storage.js?v=5"></script>
+  <script src="js/exam-sets-store.js?v=1"></script>
+  <script src="js/storage.js?v=6"></script>
   <script src="js/mock-exam.js?v=4"></script>
   <script src="js/custom-exam.js?v=3"></script>
   <script src="js/importer.js?v=4"></script>
   <script src="js/diagrams-modal.js?v=4"></script>
-  <script src="js/app.js?v=3"></script>
-  <script type="module" src="js/sync.js?v=5"></script>
+  <script src="js/exam-sets-ui.js?v=1"></script>
+  <script src="js/app.js?v=4"></script>
+  <script type="module" src="js/sync.js?v=6"></script>
 </body>
 </html>
