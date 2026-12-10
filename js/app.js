@@ -444,6 +444,7 @@ function renderProblems() {
     .join('');
 
   renderAllMath();
+  window.__bankNeedsRender = false;
 }
 
 function resetFilters() {
@@ -461,7 +462,7 @@ function quickSetStatus(id, status) {
   updateProgressUI();
   renderTopicSidebar();
   renderProblems();
-  window.triggerCloudSave();
+  window.triggerCloudSave('progress');
 }
 
 function updateProgressUI() {
@@ -570,7 +571,7 @@ function setModalStatus(status) {
   updateProgressUI();
   renderTopicSidebar();
   renderProblems();
-  window.triggerCloudSave();
+  window.triggerCloudSave('progress');
 }
 
 function updateModalStatusButtons() {
@@ -596,7 +597,7 @@ function saveCurrentNote() {
 
   if (noteSaveTimeout) clearTimeout(noteSaveTimeout);
   noteSaveTimeout = setTimeout(() => {
-    window.triggerCloudSave();
+    window.triggerCloudSave('progress');
     badge.textContent = 'Đã lưu';
   }, 500);
 }
@@ -670,7 +671,9 @@ function initApp() {
     });
   }
 
-  setTimeout(renderAllMath, 280);
+  if (typeof renderMathInElement !== 'function') {
+    window.addEventListener('load', () => renderAllMath(), { once: true });
+  }
 }
 
 window.PROBLEMS = PROBLEMS;

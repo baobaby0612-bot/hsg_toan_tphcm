@@ -339,7 +339,7 @@ function saveExamSets(skipCloud = false) {
     window.updateExamSetsSidebarBadge();
   }
   if (!skipCloud && typeof window.triggerCloudSave === 'function') {
-    window.triggerCloudSave();
+    window.triggerCloudSave('examSets');
   }
 }
 

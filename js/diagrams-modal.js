@@ -146,10 +146,15 @@ async function loadSourcePDFFile(event) {
     const pageIndicator = document.getElementById('source-pdf-page-indicator');
 
     try {
+        if (window.HsgLazyLibs && typeof window.HsgLazyLibs.ensurePdfJsLoaded === 'function') {
+            await window.HsgLazyLibs.ensurePdfJsLoaded();
+        }
         if (typeof pdfjsLib === 'undefined') {
             throw new Error("Thư viện PDF.js chưa sẵn sàng!");
         }
-        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
 
         const arrayBuffer = await file.arrayBuffer();
         const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
@@ -306,7 +311,7 @@ function commitSingleCandidate(index) {
     if (typeof renderTopicSidebar === 'function') renderTopicSidebar();
     if (typeof updateCuratedStatsUI === 'function') updateCuratedStatsUI();
     if (typeof renderCustomProblemsManageList === 'function') renderCustomProblemsManageList();
-    if (typeof window.triggerCloudSave === 'function') window.triggerCloudSave();
+    if (typeof window.triggerCloudSave === 'function') window.triggerCloudSave('customProblems,progress');
 }
 
 function removeCandidate(index) {
@@ -438,16 +443,20 @@ function saveDiagramModalChanges() {
             }
             p.diagramCleared = isCleared;
 
+            let dirtyDiagramScope = 'diagrams';
             if (cp) {
                 cp.diagramImg = tempEditingDiagramImg;
                 cp.diagramSVG = tempEditingDiagramSVG;
                 cp.diagram = '';
                 cp.diagramCleared = isCleared;
                 saveCustomProblems();
+                let removedOverride = false;
                 if (diagramOverrides && diagramOverrides[id]) {
                     delete diagramOverrides[id];
                     saveDiagramOverrides();
+                    removedOverride = true;
                 }
+                dirtyDiagramScope = removedOverride ? 'customProblems,diagrams' : 'customProblems';
             } else {
                 diagramOverrides[id] = {
                     diagramImg: tempEditingDiagramImg,
@@ -457,7 +466,7 @@ function saveDiagramModalChanges() {
                 saveDiagramOverrides();
             }
 
-            if (typeof window.triggerCloudSave === 'function') window.triggerCloudSave(); else markProgressDirty();
+            if (typeof window.triggerCloudSave === 'function') window.triggerCloudSave(dirtyDiagramScope); else markProgressDirty();
 
             renderProblems();
 

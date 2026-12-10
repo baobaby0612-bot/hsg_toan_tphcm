@@ -1104,7 +1104,7 @@ function commitPastedProblems() {
     if (typeof renderTopicSidebar === 'function') renderTopicSidebar();
     if (typeof updateCuratedStatsUI === 'function') updateCuratedStatsUI();
     if (typeof renderCustomProblemsManageList === 'function') renderCustomProblemsManageList();
-    if (typeof window.triggerCloudSave === 'function') window.triggerCloudSave();
+    if (typeof window.triggerCloudSave === 'function') window.triggerCloudSave('customProblems,progress');
 }
 
 // Render custom problems in manage tab
@@ -1178,7 +1178,7 @@ function deleteCustomProblem(id, event) {
     renderProblems();
     updateCuratedStatsUI();
     renderCustomProblemsManageList();
-    window.triggerCloudSave();
+    window.triggerCloudSave('customProblems,progress');
 
     showToast("Đã xóa câu hỏi thành công.");
 }
@@ -1233,7 +1233,7 @@ function importCustomBankJSON(event) {
             renderProblems();
             updateCuratedStatsUI();
             renderCustomProblemsManageList();
-            window.triggerCloudSave();
+            window.triggerCloudSave('customProblems,progress');
 
             showToast(`Đã nạp thành công ${added} bài từ file sao lưu!`);
         } catch(err) {
@@ -1269,7 +1269,7 @@ function resetCustomProblems() {
     renderProblems();
     updateCuratedStatsUI();
     renderCustomProblemsManageList();
-    window.triggerCloudSave();
+    window.triggerCloudSave('customProblems,progress');
 
     showToast("Đã đặt lại ngân hàng câu hỏi về mặc định ban đầu.");
 }

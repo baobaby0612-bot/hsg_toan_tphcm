@@ -257,7 +257,7 @@ function ceSaveDraft() {
 
 function ceSaveList() {
     try { localStorage.setItem(CE_KEY, JSON.stringify(customExams)); } catch (e) {}
-    if (window.triggerCloudSave) window.triggerCloudSave();
+    if (window.triggerCloudSave) window.triggerCloudSave('progress');
 }
 
 window.getCustomExamsJson = () => JSON.stringify(customExams);

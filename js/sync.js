@@ -52,6 +52,44 @@ let queuedPush = null;
 const lastKnownChunkCount = { hsg_custom_problems: 1, hsg_diagrams: 1, hsg_exam_sets: 1 };
 const snapshotSeq = { hsg_custom_problems: 0, hsg_diagrams: 0, hsg_exam_sets: 0 };
 
+const ALL_SYNC_SECTIONS = ['progress', 'customProblems', 'diagrams', 'examSets'];
+const DOC_TO_SECTION = {
+  hsg_progress: 'progress',
+  hsg_custom_problems: 'customProblems',
+  hsg_diagrams: 'diagrams',
+  hsg_exam_sets: 'examSets'
+};
+const dirtySections = new Set();
+const lastAppliedRemoteStamp = {
+  hsg_progress: 0,
+  hsg_custom_problems: 0,
+  hsg_diagrams: 0,
+  hsg_exam_sets: 0
+};
+let hasSyncedInitialCloud = false;
+
+function normalizeSyncSections(sections) {
+  if (!sections || sections === 'all') return ALL_SYNC_SECTIONS;
+  const rawList = Array.isArray(sections) ? sections : String(sections).split(',');
+  const out = [];
+  rawList.forEach((s) => {
+    const trimmed = String(s || '').trim();
+    if (ALL_SYNC_SECTIONS.includes(trimmed) && !out.includes(trimmed)) {
+      out.push(trimmed);
+    }
+  });
+  return out.length > 0 ? out : ALL_SYNC_SECTIONS;
+}
+
+function resetSyncTracking() {
+  dirtySections.clear();
+  lastAppliedRemoteStamp.hsg_progress = 0;
+  lastAppliedRemoteStamp.hsg_custom_problems = 0;
+  lastAppliedRemoteStamp.hsg_diagrams = 0;
+  lastAppliedRemoteStamp.hsg_exam_sets = 0;
+  hasSyncedInitialCloud = false;
+}
+
 const textEncoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
 
 const isConfigured =
@@ -264,6 +302,12 @@ async function recompressDataUrlIfOversized(dataUrl, maxBytes = MAX_SINGLE_IMG_B
       dropped: false
     };
   }
+  if (
+    dataUrl.length <= maxBytes &&
+    (dataUrl.includes(';base64,') || dataUrl.length * 3 <= maxBytes)
+  ) {
+    return { dataUrl, compressed: false, dropped: false };
+  }
   if (utf8ByteSize(dataUrl) <= maxBytes) {
     return { dataUrl, compressed: false, dropped: false };
   }
@@ -468,10 +512,14 @@ function packExamSetsChunks(items, meta, maxBytes = MAX_DOC_BYTES) {
 
   const makeSingleDoc = (item) =>
     buildChunkSkeleton('examSets', [item], 0, MAX_EXAM_SETS_CHUNKS, meta);
+  const wrapperSkeletonBytes = utf8ByteSize(
+    buildChunkSkeleton('examSets', [], MAX_EXAM_SETS_CHUNKS, MAX_EXAM_SETS_CHUNKS, meta)
+  );
 
   for (const setItem of list) {
     if (!setItem || typeof setItem !== 'object') continue;
-    if (utf8ByteSize(makeSingleDoc(setItem)) <= safeLimit) {
+    const setBytes = utf8ByteSize(setItem);
+    if (wrapperSkeletonBytes + setBytes <= safeLimit) {
       expanded.push(setItem);
       continue;
     }
@@ -484,25 +532,28 @@ function packExamSetsChunks(items, meta, maxBytes = MAX_DOC_BYTES) {
       continue;
     }
 
+    const baseSetDocBytes = utf8ByteSize(makeSingleDoc(baseSet));
     let currentSlice = [];
+    let sliceBytes = baseSetDocBytes;
+
     const flushCurrentSlice = () => {
       if (currentSlice.length > 0) {
         expanded.push({ ...baseSet, exams: currentSlice });
         currentSlice = [];
+        sliceBytes = baseSetDocBytes;
       }
     };
 
     for (const rawEx of exams) {
       const ex = rawEx;
-      const singleExDoc = makeSingleDoc({ ...baseSet, exams: [ex] });
-      if (utf8ByteSize(singleExDoc) <= safeLimit) {
-        if (currentSlice.length > 0) {
-          const candDoc = makeSingleDoc({ ...baseSet, exams: [...currentSlice, ex] });
-          if (utf8ByteSize(candDoc) > safeLimit) {
-            flushCurrentSlice();
-          }
+      const exBytes = utf8ByteSize(ex);
+      if (baseSetDocBytes + exBytes <= safeLimit) {
+        const addedExBytes = currentSlice.length > 0 ? exBytes + 1 : exBytes;
+        if (currentSlice.length > 0 && sliceBytes + addedExBytes > safeLimit) {
+          flushCurrentSlice();
         }
         currentSlice.push(ex);
+        sliceBytes += currentSlice.length > 1 ? exBytes + 1 : exBytes;
         continue;
       }
 
@@ -515,41 +566,40 @@ function packExamSetsChunks(items, meta, maxBytes = MAX_DOC_BYTES) {
       }
 
       const exBase = { ...ex, questions: [], questionSlicePart: true };
+      const exBaseDocBytes = utf8ByteSize(makeSingleDoc({ ...baseSet, exams: [exBase] }));
       let qSlice = [];
+      let qSliceBytes = exBaseDocBytes;
+
       for (let qIdx = 0; qIdx < rawQuestions.length; qIdx++) {
         let qEntry = { ...rawQuestions[qIdx], qIdx };
-        const singleQDoc = makeSingleDoc({
-          ...baseSet,
-          exams: [{ ...exBase, questions: [qEntry] }]
-        });
-        if (utf8ByteSize(singleQDoc) > safeLimit) {
+        let qBytes = utf8ByteSize(qEntry);
+        if (exBaseDocBytes + qBytes > safeLimit) {
           const strippedQ = { ...qEntry };
           if (strippedQ.diagramImg) {
             strippedQ.diagramImg = '';
             droppedMediaCount++;
           }
-          if (utf8ByteSize(makeSingleDoc({ ...baseSet, exams: [{ ...exBase, questions: [strippedQ] }] })) > safeLimit && strippedQ.diagramSVG) {
+          qBytes = utf8ByteSize(strippedQ);
+          if (exBaseDocBytes + qBytes > safeLimit && strippedQ.diagramSVG) {
             strippedQ.diagramSVG = '';
             droppedMediaCount++;
+            qBytes = utf8ByteSize(strippedQ);
           }
-          if (utf8ByteSize(makeSingleDoc({ ...baseSet, exams: [{ ...exBase, questions: [strippedQ] }] })) > safeLimit) {
+          if (exBaseDocBytes + qBytes > safeLimit) {
             skippedCount++;
             continue;
           }
           qEntry = strippedQ;
         }
 
-        if (qSlice.length > 0) {
-          const candQDoc = makeSingleDoc({
-            ...baseSet,
-            exams: [{ ...exBase, questions: [...qSlice, qEntry] }]
-          });
-          if (utf8ByteSize(candQDoc) > safeLimit) {
-            expanded.push({ ...baseSet, exams: [{ ...exBase, questions: qSlice }] });
-            qSlice = [];
-          }
+        const addedQBytes = qSlice.length > 0 ? qBytes + 1 : qBytes;
+        if (qSlice.length > 0 && qSliceBytes + addedQBytes > safeLimit) {
+          expanded.push({ ...baseSet, exams: [{ ...exBase, questions: qSlice }] });
+          qSlice = [];
+          qSliceBytes = exBaseDocBytes;
         }
         qSlice.push(qEntry);
+        qSliceBytes += qSlice.length > 1 ? qBytes + 1 : qBytes;
       }
 
       if (qSlice.length > 0) {
@@ -590,43 +640,46 @@ function packArrayChunks(items, fieldName, meta, maxBytes = MAX_DOC_BYTES, maxCh
   const makeDoc = (arr, idx, count) =>
     buildChunkSkeleton(fieldName, arr, idx, count, meta);
 
+  const skeletonBytes = utf8ByteSize(makeDoc([], maxChunks, maxChunks));
+  let runningBytes = skeletonBytes;
+
   for (let i = 0; i < list.length; i++) {
     let item = list[i];
     if (!item || typeof item !== 'object') continue;
 
-    let singleDoc = makeDoc([item], chunks.length, maxChunks);
-    if (utf8ByteSize(singleDoc) > safeLimit) {
+    let itemBytes = utf8ByteSize(item);
+    if (skeletonBytes + itemBytes > safeLimit) {
       const stripped = { ...item };
       if (stripped.diagramImg) {
         stripped.diagramImg = '';
         droppedMediaCount++;
       }
-      singleDoc = makeDoc([stripped], chunks.length, maxChunks);
-      if (utf8ByteSize(singleDoc) > safeLimit && stripped.diagramSVG) {
+      itemBytes = utf8ByteSize(stripped);
+      if (skeletonBytes + itemBytes > safeLimit && stripped.diagramSVG) {
         stripped.diagramSVG = '';
         droppedMediaCount++;
-        singleDoc = makeDoc([stripped], chunks.length, maxChunks);
+        itemBytes = utf8ByteSize(stripped);
       }
-      if (utf8ByteSize(singleDoc) > safeLimit) {
+      if (skeletonBytes + itemBytes > safeLimit) {
         skippedCount++;
         continue;
       }
       item = stripped;
     }
 
-    if (current.length > 0) {
-      const candidateDoc = makeDoc([...current, item], chunks.length, maxChunks);
-      if (utf8ByteSize(candidateDoc) > safeLimit) {
-        chunks.push(current);
-        current = [];
-        if (chunks.length >= maxChunks) {
-          skippedCount += list.length - i;
-          break;
-        }
+    const addedBytes = current.length > 0 ? itemBytes + 1 : itemBytes;
+    if (current.length > 0 && runningBytes + addedBytes > safeLimit) {
+      chunks.push(current);
+      current = [];
+      runningBytes = skeletonBytes;
+      if (chunks.length >= maxChunks) {
+        skippedCount += list.length - i;
+        break;
       }
     }
 
     current.push(item);
+    runningBytes += current.length > 1 ? itemBytes + 1 : itemBytes;
   }
 
   if (current.length > 0 || chunks.length === 0) {
@@ -654,47 +707,49 @@ function packMapChunks(mapObj, fieldName, meta, maxBytes = MAX_DOC_BYTES) {
   const makeDoc = (obj, idx, count) =>
     buildChunkSkeleton(fieldName, obj, idx, count, meta);
 
+  const skeletonBytes = utf8ByteSize(makeDoc({}, MAX_CHUNKS_PER_SECTION, MAX_CHUNKS_PER_SECTION));
+  let runningBytes = skeletonBytes;
+
   for (let i = 0; i < entries.length; i++) {
     const [key, rawVal] = entries[i];
     if (!key || !rawVal || typeof rawVal !== 'object') continue;
     let val = rawVal;
 
-    let singleDoc = makeDoc({ [key]: val }, chunks.length, MAX_CHUNKS_PER_SECTION);
-    if (utf8ByteSize(singleDoc) > safeLimit) {
+    let entryBytes = utf8ByteSize({ [key]: val }) - 2;
+    if (skeletonBytes + entryBytes > safeLimit) {
       const stripped = { ...val };
       if (stripped.diagramImg) {
         stripped.diagramImg = '';
         droppedMediaCount++;
       }
-      singleDoc = makeDoc({ [key]: stripped }, chunks.length, MAX_CHUNKS_PER_SECTION);
-      if (utf8ByteSize(singleDoc) > safeLimit && stripped.diagramSVG) {
+      entryBytes = utf8ByteSize({ [key]: stripped }) - 2;
+      if (skeletonBytes + entryBytes > safeLimit && stripped.diagramSVG) {
         stripped.diagramSVG = '';
         droppedMediaCount++;
-        singleDoc = makeDoc({ [key]: stripped }, chunks.length, MAX_CHUNKS_PER_SECTION);
+        entryBytes = utf8ByteSize({ [key]: stripped }) - 2;
       }
-      if (utf8ByteSize(singleDoc) > safeLimit) {
+      if (skeletonBytes + entryBytes > safeLimit) {
         skippedCount++;
         continue;
       }
       val = stripped;
     }
 
-    if (currentLen > 0) {
-      const candidateObj = { ...current, [key]: val };
-      const candidateDoc = makeDoc(candidateObj, chunks.length, MAX_CHUNKS_PER_SECTION);
-      if (utf8ByteSize(candidateDoc) > safeLimit) {
-        chunks.push(current);
-        current = {};
-        currentLen = 0;
-        if (chunks.length >= MAX_CHUNKS_PER_SECTION) {
-          skippedCount += entries.length - i;
-          break;
-        }
+    const addedBytes = currentLen > 0 ? entryBytes + 1 : entryBytes;
+    if (currentLen > 0 && runningBytes + addedBytes > safeLimit) {
+      chunks.push(current);
+      current = {};
+      currentLen = 0;
+      runningBytes = skeletonBytes;
+      if (chunks.length >= MAX_CHUNKS_PER_SECTION) {
+        skippedCount += entries.length - i;
+        break;
       }
     }
 
     current[key] = val;
     currentLen++;
+    runningBytes += currentLen > 1 ? entryBytes + 1 : entryBytes;
   }
 
   if (currentLen > 0 || chunks.length === 0) {
@@ -715,7 +770,7 @@ function getUserDocRef(section) {
   return doc(db, 'users', currentUser.uid, 'studyos', section);
 }
 
-function buildProgressPayload(state) {
+function buildProgressPayload(state, updatedAt = Date.now()) {
   const raw = {
     problemStatus: state.problemStatus || {},
     problemNotes: state.problemNotes || {},
@@ -723,7 +778,7 @@ function buildProgressPayload(state) {
     customExamsJson: state.customExamsJson || '[]',
     currentMockExamIds: state.currentMockExamIds || [],
     topicSummary: state.topicSummary || null,
-    updatedAt: Date.now(),
+    updatedAt,
     clientId: CLIENT_ID
   };
   const payload = sanitizeForFirestore(raw);
@@ -956,7 +1011,7 @@ async function loadSectionWithChunks(rootName, rootData, readDocFn = null) {
   return rootData;
 }
 
-async function pushAllToCloud(showDoneToast = false) {
+async function pushAllToCloud(showDoneToast = false, sectionsOverride = null) {
   clearTimeout(pushTimer);
   pushTimer = null;
 
@@ -968,9 +1023,29 @@ async function pushAllToCloud(showDoneToast = false) {
   }
 
   if (isPushing) {
-    queuedPush = { showDoneToast: Boolean(queuedPush?.showDoneToast || showDoneToast) };
+    const nextOverride =
+      sectionsOverride === 'all' || queuedPush?.sectionsOverride === 'all'
+        ? 'all'
+        : null;
+    queuedPush = {
+      showDoneToast: Boolean(queuedPush?.showDoneToast || showDoneToast),
+      sectionsOverride: nextOverride
+    };
     return { ok: true, queued: true, failed: [] };
   }
+
+  const forceAll =
+    Boolean(showDoneToast) || sectionsOverride === 'all' || !hasSyncedInitialCloud;
+  const sectionsToPush = forceAll
+    ? ALL_SYNC_SECTIONS
+    : sectionsOverride
+      ? normalizeSyncSections(sectionsOverride)
+      : dirtySections.size > 0
+        ? Array.from(dirtySections)
+        : ALL_SYNC_SECTIONS;
+
+  const targetSet = new Set(sectionsToPush);
+  sectionsToPush.forEach((sec) => dirtySections.delete(sec));
 
   isPushing = true;
   const syncBtn = document.getElementById('btn-sync-now');
@@ -982,66 +1057,101 @@ async function pushAllToCloud(showDoneToast = false) {
   try {
     setSyncStatus('↻ Đang đồng bộ...', 'syncing');
 
-    const progressPayload = buildProgressPayload(state);
-    const customCleaned = await cleanCustomProblemsForCloud(state.customProblems);
-    const diagCleaned = await cleanDiagramOverridesForCloud(
-      state.diagramOverrides,
-      customCleaned.items
-    );
-    const examSetsCleaned = await cleanExamSetsForCloud(state.examSets);
+    const jobs = [];
+    let progressPayload = null;
+    let customCleaned = { items: [], compressedCount: 0, droppedMediaCount: 0 };
+    let diagCleaned = { map: {}, compressedCount: 0, droppedMediaCount: 0 };
+    let examSetsCleaned = { items: [], compressedCount: 0, droppedMediaCount: 0 };
+    let customPacked = { chunks: [], droppedMediaCount: 0, skippedCount: 0 };
+    let diagPacked = { chunks: [], droppedMediaCount: 0, skippedCount: 0 };
+    let examSetsPacked = { chunks: [], droppedMediaCount: 0, skippedCount: 0 };
 
-    const customPacked = packArrayChunks(
-      customCleaned.items,
-      'customProblems',
-      meta,
-      MAX_DOC_BYTES
-    );
-    const diagPacked = packMapChunks(
-      diagCleaned.map,
-      'diagramOverrides',
-      meta,
-      MAX_DOC_BYTES
-    );
-    const examSetsPacked = packExamSetsChunks(
-      examSetsCleaned.items,
-      meta,
-      MAX_DOC_BYTES
-    );
-
-    const jobs = [
-      {
+    if (targetSet.has('progress')) {
+      progressPayload = buildProgressPayload(state, meta.updatedAt);
+      jobs.push({
         name: 'hsg_progress',
+        section: 'progress',
         label: 'Tiến độ',
+        bytes: utf8ByteSize(progressPayload),
+        chunks: 1,
         run: () => setDoc(getUserDocRef('hsg_progress'), progressPayload)
-      },
-      {
+      });
+    }
+
+    if (targetSet.has('customProblems')) {
+      customCleaned = await cleanCustomProblemsForCloud(state.customProblems);
+      customPacked = packArrayChunks(
+        customCleaned.items,
+        'customProblems',
+        meta,
+        MAX_DOC_BYTES
+      );
+      jobs.push({
         name: 'hsg_custom_problems',
+        section: 'customProblems',
         label: 'Bài tự thêm',
+        bytes: customPacked.chunks.reduce((s, c) => s + utf8ByteSize(c), 0),
+        chunks: customPacked.chunks.length,
         run: () => writeChunkedSection('hsg_custom_problems', customPacked.chunks)
-      },
-      {
+      });
+    }
+
+    if (targetSet.has('diagrams')) {
+      const customRefList = targetSet.has('customProblems')
+        ? customCleaned.items
+        : state.customProblems;
+      diagCleaned = await cleanDiagramOverridesForCloud(
+        state.diagramOverrides,
+        customRefList
+      );
+      diagPacked = packMapChunks(
+        diagCleaned.map,
+        'diagramOverrides',
+        meta,
+        MAX_DOC_BYTES
+      );
+      jobs.push({
         name: 'hsg_diagrams',
+        section: 'diagrams',
         label: 'Hình minh họa',
+        bytes: diagPacked.chunks.reduce((s, c) => s + utf8ByteSize(c), 0),
+        chunks: diagPacked.chunks.length,
         run: () => writeChunkedSection('hsg_diagrams', diagPacked.chunks)
-      },
-      {
+      });
+    }
+
+    if (targetSet.has('examSets')) {
+      examSetsCleaned = await cleanExamSetsForCloud(state.examSets);
+      examSetsPacked = packExamSetsChunks(
+        examSetsCleaned.items,
+        meta,
+        MAX_DOC_BYTES
+      );
+      jobs.push({
         name: 'hsg_exam_sets',
+        section: 'examSets',
         label: 'Kho Bộ Đề Riêng',
+        bytes: examSetsPacked.chunks.reduce((s, c) => s + utf8ByteSize(c), 0),
+        chunks: examSetsPacked.chunks.length,
         run: () => writeChunkedSection('hsg_exam_sets', examSetsPacked.chunks)
-      }
-    ];
+      });
+    }
 
     const results = await Promise.allSettled(jobs.map((j) => j.run()));
     const failed = [];
     results.forEach((res, idx) => {
+      const job = jobs[idx];
       if (res.status === 'rejected') {
-        console.error(`Firestore push error [${jobs[idx].name}]:`, res.reason);
+        console.error(`Firestore push error [${job.name}]:`, res.reason);
+        if (job.section) dirtySections.add(job.section);
         failed.push({
-          name: jobs[idx].name,
-          label: jobs[idx].label,
+          name: job.name,
+          label: job.label,
           reason: res.reason,
           detail: describeFirestoreError(res.reason)
         });
+      } else {
+        lastAppliedRemoteStamp[job.name] = meta.updatedAt;
       }
     });
 
@@ -1062,19 +1172,12 @@ async function pushAllToCloud(showDoneToast = false) {
       examSetsPacked.skippedCount;
 
     if (failed.length === 0) {
+      hasSyncedInitialCloud = true;
       clearSyncErrorDetail();
       setSyncStatus('● Đã đồng bộ', 'ok');
 
-      const totalChunks =
-        1 +
-        customPacked.chunks.length +
-        diagPacked.chunks.length +
-        examSetsPacked.chunks.length;
-      const totalBytes =
-        utf8ByteSize(progressPayload) +
-        customPacked.chunks.reduce((s, c) => s + utf8ByteSize(c), 0) +
-        diagPacked.chunks.reduce((s, c) => s + utf8ByteSize(c), 0) +
-        examSetsPacked.chunks.reduce((s, c) => s + utf8ByteSize(c), 0);
+      const totalChunks = jobs.reduce((s, j) => s + j.chunks, 0);
+      const totalBytes = jobs.reduce((s, j) => s + j.bytes, 0);
       const statusEl = document.getElementById('sync-status-text');
       if (statusEl) {
         statusEl.title = `Đã đồng bộ ${Math.round(totalBytes / 1024)} KB (${totalChunks} gói tài liệu)`;
@@ -1099,7 +1202,7 @@ async function pushAllToCloud(showDoneToast = false) {
           notify('Đã đồng bộ tiến độ HSG Toán lên đám mây!', 'success');
         }
       }
-      return { ok: true, failed: [] };
+      return { ok: true, failed: [], pushedSections: Array.from(targetSet) };
     }
 
     const progressOk = !failed.some((f) => f.name === 'hsg_progress');
@@ -1107,8 +1210,9 @@ async function pushAllToCloud(showDoneToast = false) {
     const summaryMsg = failed.map((f) => `${f.label}: ${f.detail}`).join(' | ');
     showSyncErrorDetail(summaryMsg);
     notify(`Đồng bộ thất bại (${failed.map((f) => f.label).join(', ')}): ${failed[0].detail}`, 'error');
-    return { ok: false, failed };
+    return { ok: false, failed, pushedSections: Array.from(targetSet) };
   } catch (err) {
+    sectionsToPush.forEach((sec) => dirtySections.add(sec));
     console.error('Firestore push unexpected error:', err);
     const detail = describeFirestoreError(err);
     setSyncStatus('Lỗi đồng bộ', 'error');
@@ -1121,7 +1225,7 @@ async function pushAllToCloud(showDoneToast = false) {
     if (queuedPush) {
       const next = queuedPush;
       queuedPush = null;
-      pushAllToCloud(next.showDoneToast);
+      pushAllToCloud(next.showDoneToast, next.sectionsOverride);
     }
   }
 }
@@ -1142,11 +1246,11 @@ function stopCloudListeners() {
   unsubscribers = [];
 }
 
-function applyRemoteChunk(data) {
+function applyRemoteChunk(data, meta = {}) {
   if (!data || typeof window.applyRemoteSyncState !== 'function') return;
   isApplyingRemote = true;
   try {
-    window.applyRemoteSyncState(data);
+    window.applyRemoteSyncState(data, meta);
   } finally {
     isApplyingRemote = false;
   }
@@ -1156,6 +1260,10 @@ async function startCloudSync() {
   stopCloudListeners();
   clearSyncErrorDetail();
   setSyncStatus('↻ Đang kết nối...', 'syncing');
+  lastAppliedRemoteStamp.hsg_progress = 0;
+  lastAppliedRemoteStamp.hsg_custom_problems = 0;
+  lastAppliedRemoteStamp.hsg_diagrams = 0;
+  lastAppliedRemoteStamp.hsg_exam_sets = 0;
 
   try {
     const [progSnap, customSnap, diagSnap, examSetsSnap] = await Promise.all([
@@ -1173,21 +1281,73 @@ async function startCloudSync() {
     let initialSyncOk = true;
 
     if (!hasCloudData) {
-      const pushRes = await pushAllToCloud(false);
+      const pushRes = await pushAllToCloud(false, 'all');
       initialSyncOk = Boolean(pushRes && pushRes.ok);
       if (initialSyncOk) {
         notify('Đã đồng bộ toàn bộ tiến độ HSG Toán hiện có lên đám mây!', 'success');
       }
     } else {
+      hasSyncedInitialCloud = true;
       const [customData, diagData, examSetsData] = await Promise.all([
         customSnap.exists() ? loadSectionWithChunks('hsg_custom_problems', customSnap.data()) : null,
         diagSnap.exists() ? loadSectionWithChunks('hsg_diagrams', diagSnap.data()) : null,
         examSetsSnap.exists() ? loadSectionWithChunks('hsg_exam_sets', examSetsSnap.data()) : null
       ]);
-      if (customData) applyRemoteChunk(customData);
-      if (diagData) applyRemoteChunk(diagData);
-      if (examSetsData) applyRemoteChunk(examSetsData);
-      if (progSnap.exists()) applyRemoteChunk(progSnap.data());
+
+      const combinedRemote = {};
+      const sections = [];
+
+      if (customData) {
+        if (Array.isArray(customData.customProblems)) {
+          combinedRemote.customProblems = customData.customProblems;
+        }
+        sections.push('customProblems');
+        lastAppliedRemoteStamp.hsg_custom_problems =
+          Number(customData.updatedAt) || Number(customSnap.data()?.updatedAt) || Date.now();
+      }
+
+      if (diagData) {
+        if (diagData.diagramOverrides && typeof diagData.diagramOverrides === 'object') {
+          combinedRemote.diagramOverrides = diagData.diagramOverrides;
+        }
+        sections.push('diagrams');
+        lastAppliedRemoteStamp.hsg_diagrams =
+          Number(diagData.updatedAt) || Number(diagSnap.data()?.updatedAt) || Date.now();
+      }
+
+      if (examSetsData) {
+        if (Array.isArray(examSetsData.examSets)) {
+          combinedRemote.examSets = examSetsData.examSets;
+        }
+        sections.push('examSets');
+        lastAppliedRemoteStamp.hsg_exam_sets =
+          Number(examSetsData.updatedAt) || Number(examSetsSnap.data()?.updatedAt) || Date.now();
+      }
+
+      if (progSnap.exists()) {
+        const progData = progSnap.data() || {};
+        if (progData.problemStatus && typeof progData.problemStatus === 'object') {
+          combinedRemote.problemStatus = progData.problemStatus;
+        }
+        if (progData.problemNotes && typeof progData.problemNotes === 'object') {
+          combinedRemote.problemNotes = progData.problemNotes;
+        }
+        if (typeof progData.mockExamCounter === 'number') {
+          combinedRemote.mockExamCounter = progData.mockExamCounter;
+        }
+        if (typeof progData.customExamsJson === 'string') {
+          combinedRemote.customExamsJson = progData.customExamsJson;
+        }
+        if (Array.isArray(progData.currentMockExamIds)) {
+          combinedRemote.currentMockExamIds = progData.currentMockExamIds;
+        }
+        sections.push('progress');
+        lastAppliedRemoteStamp.hsg_progress = Number(progData.updatedAt) || Date.now();
+      }
+
+      if (sections.length > 0) {
+        applyRemoteChunk(combinedRemote, { sections });
+      }
     }
 
     const listenDoc = (name) =>
@@ -1198,6 +1358,13 @@ async function startCloudSync() {
           const data = snap.data();
           if (!data || data.clientId === CLIENT_ID) return;
 
+          const incomingStamp = Number(data.updatedAt) || 0;
+          if (incomingStamp > 0 && incomingStamp <= lastAppliedRemoteStamp[name]) {
+            return;
+          }
+
+          const secKey = DOC_TO_SECTION[name] || 'progress';
+
           if (
             name === 'hsg_custom_problems' ||
             name === 'hsg_diagrams' ||
@@ -1207,7 +1374,11 @@ async function startCloudSync() {
             try {
               const fullData = await loadSectionWithChunks(name, data);
               if (mySeq !== snapshotSeq[name]) return;
-              applyRemoteChunk(fullData);
+              if (incomingStamp > 0 && incomingStamp <= lastAppliedRemoteStamp[name]) {
+                return;
+              }
+              lastAppliedRemoteStamp[name] = incomingStamp || Date.now();
+              applyRemoteChunk(fullData, { sections: [secKey] });
             } catch (chunkErr) {
               console.error(`Load chunks error [${name}]:`, chunkErr);
               const detail = describeFirestoreError(chunkErr);
@@ -1216,7 +1387,8 @@ async function startCloudSync() {
               return;
             }
           } else {
-            applyRemoteChunk(data);
+            lastAppliedRemoteStamp[name] = incomingStamp || Date.now();
+            applyRemoteChunk(data, { sections: [secKey] });
           }
           clearSyncErrorDetail();
           setSyncStatus('● Đã đồng bộ', 'ok');
@@ -1251,9 +1423,12 @@ async function startCloudSync() {
 
 function hookTriggerCloudSave() {
   const originalTrigger = window.triggerCloudSave;
-  window.triggerCloudSave = function () {
-    if (typeof originalTrigger === 'function') originalTrigger();
-    if (!isApplyingRemote) scheduleCloudPush();
+  window.triggerCloudSave = function (sections = 'all') {
+    if (typeof originalTrigger === 'function') originalTrigger(sections);
+    if (!isApplyingRemote) {
+      normalizeSyncSections(sections).forEach((sec) => dirtySections.add(sec));
+      scheduleCloudPush();
+    }
   };
 }
 
@@ -1316,6 +1491,7 @@ function initSyncModule() {
       clearTimeout(pushTimer);
       pushTimer = null;
       queuedPush = null;
+      resetSyncTracking();
       stopCloudListeners();
       clearSyncErrorDetail();
       outBox?.classList.remove('hidden');
@@ -1328,9 +1504,15 @@ function initSyncModule() {
 window.HsgExamSetsSyncDebug = {
   cleanExamSetsForCloud,
   packExamSetsChunks,
+  packArrayChunks,
+  packMapChunks,
+  recompressDataUrlIfOversized,
   loadSectionWithChunks,
   sanitizeForFirestore,
   utf8ByteSize,
+  normalizeSyncSections,
+  dirtySections,
+  lastAppliedRemoteStamp,
   MAX_DOC_BYTES,
   MAX_SINGLE_IMG_BYTES,
   MAX_EXAM_SETS_CHUNKS

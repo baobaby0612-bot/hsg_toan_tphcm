@@ -31,13 +31,17 @@ const pdfSplitState = {
   thumbActiveTasks: new Map() // pageNum -> renderTask
 };
 
-function ensurePdfJsWorker() {
+async function ensurePdfJsReady() {
+  if (window.HsgLazyLibs && typeof window.HsgLazyLibs.ensurePdfJsLoaded === 'function') {
+    return await window.HsgLazyLibs.ensurePdfJsLoaded();
+  }
   if (typeof pdfjsLib === 'undefined') {
     throw new Error('Thư viện PDF.js chưa sẵn sàng. Vui lòng kiểm tra kết nối mạng.');
   }
   if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
     pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_CDN;
   }
+  return pdfjsLib;
 }
 
 function pdfNotify(msg, type = 'info') {
@@ -70,7 +74,7 @@ function suggestSetNameFromFilename(fileName) {
 
 // ================= CORE PDF LOADER =================
 async function loadPdfDocumentForSplit(file) {
-  ensurePdfJsWorker();
+  await ensurePdfJsReady();
   if (!file) throw new Error('Chưa chọn file PDF.');
 
   const arrayBuffer = await file.arrayBuffer();
@@ -555,6 +559,7 @@ function openPdfSplitterModal() {
 
   showPdfSplitStep(1);
   modal.classList.remove('hidden');
+  ensurePdfJsReady().catch(() => {});
 }
 
 async function openEditPdfSplitModal(setId) {
@@ -2070,6 +2075,9 @@ function getValidatedPdfRange(examItem, part = 'exam', maxPages = Infinity) {
 }
 
 async function sliceExamPdfBytes(pdfArrayBuffer, examItem, part = 'exam', setName = '') {
+  if (window.HsgLazyLibs && typeof window.HsgLazyLibs.ensurePdfLibLoaded === 'function') {
+    await window.HsgLazyLibs.ensurePdfLibLoaded();
+  }
   if (typeof PDFLib === 'undefined' || !PDFLib.PDFDocument) {
     throw new Error('Thư viện pdf-lib chưa sẵn sàng. Vui lòng kiểm tra kết nối mạng.');
   }
@@ -2176,6 +2184,9 @@ function computeBatchPdfPlan(examItems = [], options = {}) {
 }
 
 async function buildBatchMergedPdfBytes(pdfArrayBuffer, examItems, options = {}) {
+  if (window.HsgLazyLibs && typeof window.HsgLazyLibs.ensurePdfLibLoaded === 'function') {
+    await window.HsgLazyLibs.ensurePdfLibLoaded();
+  }
   if (typeof PDFLib === 'undefined' || !PDFLib.PDFDocument) {
     throw new Error('Thư viện pdf-lib chưa sẵn sàng. Vui lòng kiểm tra kết nối mạng.');
   }
@@ -2401,7 +2412,7 @@ async function getPdfArrayBufferForSet(set, exam = null) {
 }
 
 async function ensureViewerPdfLoaded(blobId, arrayBuffer) {
-  ensurePdfJsWorker();
+  await ensurePdfJsReady();
   if (viewerPdfState.blobId === blobId && viewerPdfState.pdfDoc) {
     if (
       (!viewerPdfState.arrayBuffer || viewerPdfState.arrayBuffer.byteLength === 0) &&

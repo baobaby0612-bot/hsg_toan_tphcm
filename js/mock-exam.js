@@ -443,7 +443,7 @@ function setCustomExamNumber() {
     } else {
         renderMockExamPaper();
     }
-    window.triggerCloudSave();
+    window.triggerCloudSave('progress');
     showToast(`Đã đổi thành Đề số ${String(mockExamCounter).padStart(2, '0')}!`);
 }
 
@@ -837,7 +837,7 @@ function markGeneratedExamAsReview() {
     renderTopicSidebar();
     renderProblems();
     generateNewMockExam();
-    window.triggerCloudSave();
+    window.triggerCloudSave('progress');
 }
 
 // ================= SEND MOCK EXAM RESULT TO STUDYOS 2027 =================
@@ -1155,7 +1155,7 @@ async function submitExamToStudyOS() {
         if (typeof updateProgressUI === 'function') updateProgressUI();
         if (typeof renderTopicSidebar === 'function') renderTopicSidebar();
         if (typeof renderProblems === 'function') renderProblems();
-        if (typeof window.triggerCloudSave === 'function') window.triggerCloudSave();
+        if (typeof window.triggerCloudSave === 'function') window.triggerCloudSave('progress');
     }
 
     const signedIn = typeof window.isHsgCloudSignedIn === 'function' && window.isHsgCloudSignedIn();

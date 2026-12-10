@@ -117,9 +117,96 @@ function dismissRestoreBanner() {
   if (banner) banner.classList.add('hidden');
 }
 
+// Lazy CDN Library Loader (PDF.js & pdf-lib)
+window.HsgLazyLibs = (function () {
+  const PDFJS_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+  const PDFJS_WORKER_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const PDFLIB_URL = 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js';
+
+  let pdfJsPromise = null;
+  let pdfLibPromise = null;
+
+  function loadScriptOnce(src, checkReady) {
+    if (checkReady()) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const existing = document.querySelector(`script[src="${src}"]`);
+      if (existing) {
+        if (checkReady()) {
+          resolve();
+          return;
+        }
+        existing.addEventListener('load', () => (checkReady() ? resolve() : reject(new Error(`Thư viện chưa khởi tạo: ${src}`))), { once: true });
+        existing.addEventListener('error', () => reject(new Error(`Không tải được ${src}`)), { once: true });
+        return;
+      }
+      const s = document.createElement('script');
+      s.src = src;
+      s.async = true;
+      s.onload = () => (checkReady() ? resolve() : reject(new Error(`Thư viện chưa khởi tạo: ${src}`)));
+      s.onerror = () => {
+        s.remove();
+        reject(new Error(`Không thể kết nối CDN: ${src}`));
+      };
+      document.head.appendChild(s);
+    });
+  }
+
+  function ensurePdfJsLoaded() {
+    if (typeof window.pdfjsLib !== 'undefined') {
+      if (!window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL;
+      }
+      return Promise.resolve(window.pdfjsLib);
+    }
+    if (!pdfJsPromise) {
+      pdfJsPromise = loadScriptOnce(PDFJS_URL, () => typeof window.pdfjsLib !== 'undefined')
+        .then(() => {
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL;
+          return window.pdfjsLib;
+        })
+        .catch((err) => {
+          pdfJsPromise = null;
+          throw err;
+        });
+    }
+    return pdfJsPromise;
+  }
+
+  function ensurePdfLibLoaded() {
+    if (typeof window.PDFLib !== 'undefined' && window.PDFLib.PDFDocument) {
+      return Promise.resolve(window.PDFLib);
+    }
+    if (!pdfLibPromise) {
+      pdfLibPromise = loadScriptOnce(PDFLIB_URL, () => typeof window.PDFLib !== 'undefined' && window.PDFLib.PDFDocument)
+        .then(() => window.PDFLib)
+        .catch((err) => {
+          pdfLibPromise = null;
+          throw err;
+        });
+    }
+    return pdfLibPromise;
+  }
+
+  return { ensurePdfJsLoaded, ensurePdfLibLoaded };
+})();
+
+function isExamSetsOnlySection(sections) {
+  if (sections === 'examSets') return true;
+  if (Array.isArray(sections)) {
+    return sections.length === 1 && String(sections[0]).trim() === 'examSets';
+  }
+  if (typeof sections === 'string') {
+    const parts = sections.split(',').map((s) => s.trim()).filter(Boolean);
+    return parts.length === 1 && parts[0] === 'examSets';
+  }
+  return false;
+}
+
 // Local Persistence Hook (wrapped by js/sync.js for Cloud Sync)
-window.triggerCloudSave = function () {
-  markProgressDirty();
+window.triggerCloudSave = function (sections = 'all') {
+  if (!isExamSetsOnlySection(sections)) {
+    markProgressDirty();
+  }
 };
 
 function saveToLocalStorageFallback() {
@@ -323,11 +410,15 @@ window.getSyncState = () => ({
   topicSummary: computeHsgTopicSummary()
 });
 
-window.applyRemoteSyncState = (data) => {
+window.applyRemoteSyncState = (data, meta = {}) => {
   if (!data || typeof data !== 'object') return;
+
+  let examSetsTouched = false;
+  let bankTouched = false;
 
   if (Array.isArray(data.examSets) && typeof window.mergeRemoteExamSets === 'function') {
     window.mergeRemoteExamSets(data.examSets);
+    examSetsTouched = true;
   }
 
   if (Array.isArray(data.customProblems) && typeof customProblems !== 'undefined') {
@@ -371,7 +462,10 @@ window.applyRemoteSyncState = (data) => {
         PROBLEMS[bankIdx] = targetCp;
       }
     });
-    if (customListChanged && typeof saveCustomProblems === 'function') saveCustomProblems();
+    if (customListChanged) {
+      if (typeof saveCustomProblems === 'function') saveCustomProblems();
+      bankTouched = true;
+    }
   }
 
   if (data.diagramOverrides && typeof data.diagramOverrides === 'object') {
@@ -389,30 +483,40 @@ window.applyRemoteSyncState = (data) => {
       diagramOverrides[k] = merged;
       diagChanged = true;
     });
-    if (diagChanged) saveDiagramOverrides();
+    if (diagChanged) {
+      saveDiagramOverrides();
+      bankTouched = true;
+    }
   }
 
   if (data.problemStatus && typeof data.problemStatus === 'object') {
-    Object.keys(data.problemStatus).forEach((k) => {
+    const keys = Object.keys(data.problemStatus);
+    if (keys.length > 0) bankTouched = true;
+    keys.forEach((k) => {
       problemStatus[k] = data.problemStatus[k];
     });
   }
 
   if (data.problemNotes && typeof data.problemNotes === 'object') {
-    Object.keys(data.problemNotes).forEach((k) => {
+    const keys = Object.keys(data.problemNotes);
+    if (keys.length > 0) bankTouched = true;
+    keys.forEach((k) => {
       problemNotes[k] = data.problemNotes[k];
     });
   }
 
   if (typeof data.customExamsJson === 'string' && typeof window.mergeCustomExams === 'function') {
     try {
-      window.mergeCustomExams(JSON.parse(data.customExamsJson));
+      const parsedExams = JSON.parse(data.customExamsJson);
+      window.mergeCustomExams(parsedExams);
+      if (Array.isArray(parsedExams) && parsedExams.length > 0) bankTouched = true;
     } catch (e) {
       console.warn('Error merging remote custom exams:', e);
     }
   }
 
   if (typeof data.mockExamCounter === 'number' && typeof mockExamCounter !== 'undefined') {
+    if (mockExamCounter !== data.mockExamCounter) bankTouched = true;
     mockExamCounter = data.mockExamCounter;
   }
 
@@ -426,22 +530,38 @@ window.applyRemoteSyncState = (data) => {
       .filter(Boolean);
     if (restoredExam.length === EXAM_SLOTS.length) {
       currentMockExam = restoredExam;
+      bankTouched = true;
     }
   }
 
-  saveToLocalStorageFallback();
-  updateProgressUI();
-  renderTopicSidebar();
-  renderProblems();
-  if (typeof updateCuratedStatsUI === 'function') updateCuratedStatsUI();
-  if (typeof window.updateExamSetsSidebarBadge === 'function') window.updateExamSetsSidebarBadge();
-  checkAndShowRestoreBanner();
+  if (examSetsTouched) {
+    if (typeof window.updateExamSetsSidebarBadge === 'function') window.updateExamSetsSidebarBadge();
+    if (window.activeWorkspaceMode === 'exam-sets' && typeof window.renderExamSetsWorkspace === 'function') {
+      window.renderExamSetsWorkspace();
+    }
+    if (!bankTouched) {
+      checkAndShowRestoreBanner();
+    }
+  }
 
-  if (activeModalProblemId) {
-    updateModalStatusButtons();
-    const noteInput = document.getElementById('modal-user-note');
-    if (noteInput && document.activeElement !== noteInput) {
-      noteInput.value = problemNotes[activeModalProblemId] || '';
+  if (bankTouched) {
+    saveToLocalStorageFallback();
+    updateProgressUI();
+    renderTopicSidebar();
+    if (window.activeWorkspaceMode !== 'exam-sets') {
+      renderProblems();
+    } else {
+      window.__bankNeedsRender = true;
+    }
+    if (typeof updateCuratedStatsUI === 'function') updateCuratedStatsUI();
+    checkAndShowRestoreBanner();
+
+    if (activeModalProblemId) {
+      updateModalStatusButtons();
+      const noteInput = document.getElementById('modal-user-note');
+      if (noteInput && document.activeElement !== noteInput) {
+        noteInput.value = problemNotes[activeModalProblemId] || '';
+      }
     }
   }
 };
