@@ -22,7 +22,7 @@
   <link rel="stylesheet" href="css/style.css?v=4" />
   <link rel="stylesheet" href="css/exam-print.css?v=3" />
   <link rel="stylesheet" href="css/mobile.css?v=5" />
-  <link rel="stylesheet" href="css/exam-sets.css?v=4" />
+  <link rel="stylesheet" href="css/exam-sets.css?v=5" />
 </head>
 <body>
   <div class="app-shell">
@@ -1212,6 +1212,151 @@
     </div>
   </div>
 
+  <!-- ================= MODAL 10: KATEX EXAM IMPORT MODAL (PHASE 4) ================= -->
+  <div id="katex-exam-import-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-lg es-kx-modal-card">
+      <div class="modal-header flex-wrap">
+        <div>
+          <h3><i class="fa-solid fa-square-root-variable text-amber-400 mr-1"></i>Nhập Đề KaTeX Trọn Bộ (Gemini / JSON)</h3>
+          <p class="modal-subtitle">Nhập đề thi 6 câu kèm lời giải chi tiết vào Kho Bộ Đề Riêng, dán ảnh Ctrl+V từng câu &amp; xuất PDF Vector chuẩn TP.HCM</p>
+        </div>
+        <button type="button" onclick="closeKatexExamImportModal()" class="btn-icon" aria-label="Đóng">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="modal-tabs-bar">
+        <div class="modal-tabs">
+          <button type="button" id="kx-tab-btn-paste" onclick="switchKatexImportTab('paste')" class="tab-btn active">
+            <i class="fa-solid fa-paste"></i> 1. Dán &amp; Xem Trước Đề
+          </button>
+          <button type="button" id="kx-tab-btn-prompt" onclick="switchKatexImportTab('prompt')" class="tab-btn">
+            <i class="fa-solid fa-robot"></i> 2. Prompt Cho Gemini
+          </button>
+          <button type="button" id="kx-tab-btn-guide" onclick="switchKatexImportTab('guide')" class="tab-btn">
+            <i class="fa-solid fa-book-open"></i> 3. Hướng Dẫn &amp; JSON
+          </button>
+        </div>
+      </div>
+
+      <div class="modal-body es-kx-modal-body">
+        <!-- TAB 1: PASTE & PREVIEW -->
+        <div id="kx-tab-paste" class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="text-xs font-semibold text-slate-300" for="katex-import-input">
+              <i class="fa-solid fa-code text-amber-400 mr-1"></i>Dán khối JSON đề KaTeX từ Gemini (1 đề hoặc nhiều đề):
+            </label>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="loadKatexExamSample()" class="btn-ghost btn-sm amber-outline">
+                <i class="fa-solid fa-flask-vial"></i> Dán mẫu đề TP.HCM
+              </button>
+              <button type="button" onclick="pasteKatexExamFromClipboard()" class="btn-ghost btn-sm accent-outline">
+                <i class="fa-solid fa-clipboard"></i> Dán Clipboard
+              </button>
+              <button type="button" onclick="clearKatexExamInput()" class="btn-danger btn-sm">
+                <i class="fa-solid fa-trash-can"></i> Xóa trắng
+              </button>
+            </div>
+          </div>
+
+          <textarea
+            id="katex-import-input"
+            rows="6"
+            placeholder='Dán khối ```json ... ``` chứa mảng các đề thi 6 câu từ Gemini vào đây... Hoặc bấm "Dán mẫu đề TP.HCM" ở trên.'
+            class="w-full font-mono text-xs"
+          ></textarea>
+
+          <div class="es-kx-dest-box">
+            <div class="es-kx-dest-radios">
+              <label class="es-kx-radio">
+                <input type="radio" id="katex-dest-new" name="katex-dest-mode" value="new" checked onchange="onKatexImportDestChange()" />
+                <span>Tạo Bộ Đề Mới</span>
+              </label>
+              <label class="es-kx-radio">
+                <input type="radio" id="katex-dest-existing" name="katex-dest-mode" value="existing" onchange="onKatexImportDestChange()" />
+                <span>Thêm vào Bộ Đề Đang Có</span>
+              </label>
+            </div>
+
+            <div id="katex-new-set-fields" class="es-form-row-2">
+              <label class="es-field">
+                <span>Tên Bộ Đề Mới *</span>
+                <input type="text" id="katex-import-new-set-name" placeholder="VD: Bộ Đề KaTeX HSG Toán 12 TP.HCM" />
+              </label>
+              <label class="es-field">
+                <span>Mô tả ngắn</span>
+                <input type="text" id="katex-import-new-set-desc" placeholder="VD: Chuẩn 6 câu Sở GD&ĐT TP.HCM" />
+              </label>
+            </div>
+
+            <div id="katex-existing-set-fields" class="hidden">
+              <label class="es-field">
+                <span>Chọn Bộ Đề Đích (sẽ tự nối tiếp số thứ tự &amp; chuyển sang chế độ Hybrid nếu là bộ PDF)</span>
+                <select id="katex-import-target-set"></select>
+              </label>
+            </div>
+
+            <div class="es-kx-dest-actions">
+              <button type="button" onclick="previewKatexExamImport()" class="btn-ghost accent-outline">
+                <i class="fa-solid fa-magnifying-glass"></i> Kiểm Tra &amp; Xem Trước
+              </button>
+              <button type="button" id="katex-commit-btn" onclick="commitKatexExamImport()" class="btn-primary btn-emerald" disabled>
+                <i class="fa-solid fa-circle-check"></i> Lưu <span id="katex-commit-count">0</span> đề vào Kho Bộ Đề
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-bold text-slate-300">
+                <i class="fa-solid fa-eye text-emerald-400 mr-1"></i>Xem Trước Đề &amp; Công Thức KaTeX (<span id="katex-preview-count">0</span> đề):
+              </span>
+              <span class="text-xs text-slate-400">
+                Mẹo: Di chuột vào câu hỏi bất kỳ và bấm <kbd>Ctrl + V</kbd> để dán nhanh ảnh hình vẽ!
+              </span>
+            </div>
+            <div id="katex-import-preview-container" class="space-y-3"></div>
+          </div>
+        </div>
+
+        <!-- TAB 2: GEMINI PROMPT -->
+        <div id="kx-tab-prompt" class="hidden space-y-4">
+          <div class="p-4 rounded-xl border bg-slate-950 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h4 class="font-bold text-sm">Prompt Gemini Trích Xuất Trọn Đề 6 Câu + Lời Giải Chi Tiết</h4>
+              <p class="text-xs text-slate-400">Bấm sao chép Prompt này, gửi kèm file PDF/Word đề &amp; đáp án cho Gemini, rồi dán khối JSON nhận được về Tab 1.</p>
+            </div>
+            <button type="button" onclick="copyKatexGeminiPrompt()" class="btn-primary btn-sm">
+              <i class="fa-solid fa-copy"></i> Sao Chép Prompt (1 Click)
+            </button>
+          </div>
+          <textarea id="katex-gemini-prompt-text" rows="16" readonly class="w-full font-mono text-xs"></textarea>
+        </div>
+
+        <!-- TAB 3: GUIDE -->
+        <div id="kx-tab-guide" class="hidden space-y-3 text-xs text-slate-300">
+          <div class="p-4 rounded-xl border bg-slate-950 space-y-2">
+            <h4 class="font-bold text-sm text-amber-300">1. Tách biệt hoàn toàn khỏi Ngân hàng 6 chuyên đề</h4>
+            <p>Đề nhập tại đây được lưu riêng vào Kho Bộ Đề Riêng (<code>hsg_exam_sets_v1</code>) với đầy đủ cả đề và lời giải, không làm thay đổi số câu hay tiến độ của Ngân hàng 130+ bài toán.</p>
+          </div>
+          <div class="p-4 rounded-xl border bg-slate-950 space-y-2">
+            <h4 class="font-bold text-sm text-indigo-300">2. Công thức KaTeX &amp; Cấu trúc 6 câu TP.HCM</h4>
+            <p>Hỗ trợ đầy đủ <code>$...$</code>, <code>$$...$$</code>, <code>\(...\)</code>, <code>\[...\]</code>. Thang điểm chuẩn 20đ: <code>4,0 - 4,0 - 3,0 - 3,0 - 3,0 - 3,0</code>. Dùng <code>&lt;p&gt;...&lt;/p&gt;</code> và <code>&lt;p class="pl-4"&gt;a) ...&lt;/p&gt;</code>.</p>
+          </div>
+          <div class="p-4 rounded-xl border bg-slate-950 space-y-2">
+            <h4 class="font-bold text-sm text-emerald-300">3. Chụp dán hình vẽ &amp; In PDF Vector A4 tiết kiệm giấy</h4>
+            <p>Các câu có <code>"needsDiagram": true</code> được gắn nhãn chờ dán ảnh. Chụp bằng <strong>Win + Shift + S</strong> rồi dán <strong>Ctrl + V</strong> trực tiếp trên câu hỏi hoặc trong Trình xem đề. Khi xuất PDF Vector, chọn Tab Đề để in riêng phần Đề; Tab Đáp án xem trên màn hình hoặc in khi cần.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <span class="text-xs text-slate-400">Hỗ trợ đồng bộ đa thiết bị kèm ảnh nén qua Cloud Sync <code>hsg_exam_sets</code></span>
+        <button type="button" onclick="closeKatexExamImportModal()" class="btn-ghost btn-sm">Đóng</button>
+      </div>
+    </div>
+  </div>
+
   <!-- TOAST & BACK TO TOP -->
   <div id="toast-container"></div>
   <button id="back-to-top-btn" onclick="scrollWorkspaceToTop()" class="back-to-top-btn hidden" title="Cuộn lên đầu trang">
@@ -1221,15 +1366,16 @@
   <!-- MODULAR SCRIPTS -->
   <script src="js/data-diagrams.js?v=3"></script>
   <script src="js/data-problems.js?v=3"></script>
-  <script src="js/exam-sets-store.js?v=2"></script>
+  <script src="js/exam-sets-store.js?v=3"></script>
   <script src="js/storage.js?v=6"></script>
   <script src="js/mock-exam.js?v=4"></script>
   <script src="js/custom-exam.js?v=3"></script>
   <script src="js/importer.js?v=4"></script>
   <script src="js/diagrams-modal.js?v=4"></script>
-  <script src="js/exam-sets-pdf.js?v=2"></script>
-  <script src="js/exam-sets-ui.js?v=3"></script>
+  <script src="js/exam-sets-pdf.js?v=3"></script>
+  <script src="js/exam-sets-katex.js?v=2"></script>
+  <script src="js/exam-sets-ui.js?v=5"></script>
   <script src="js/app.js?v=5"></script>
-  <script type="module" src="js/sync.js?v=6"></script>
+  <script type="module" src="js/sync.js?v=7"></script>
 </body>
 </html>

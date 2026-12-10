@@ -2513,7 +2513,10 @@ async function exportSingleExamSetPdf(setId, examId, part = 'exam', mode = 'down
   }
 
   if (exam.type === 'katex') {
-    pdfNotify('Đề KaTeX sẽ hỗ trợ xuất PDF Vector ở Phase 4. Bạn có thể xem trước hoặc quản lý tiến độ ngay.', 'info');
+    if (typeof window.exportKatexExamVectorPDF === 'function') {
+      return await window.exportKatexExamVectorPDF(set, exam, part);
+    }
+    pdfNotify('Trình xuất PDF Vector KaTeX chưa sẵn sàng.', 'warning');
     return false;
   }
 
@@ -2589,10 +2592,13 @@ async function exportBatchExamSetsPdf(setId, examIds, options = {}) {
 
   if (prePlan.validPdfEntries.length === 0) {
     if (prePlan.katexExams.length > 0 && prePlan.missingRangePdfExams.length === 0) {
-      pdfNotify(
-        `Các đề bạn chọn đều là đề KaTeX (${prePlan.katexExams.length} đề). Xuất PDF Vector gộp cho đề KaTeX sẽ được mở khóa ở Phase 4!`,
-        'info'
-      );
+      if (typeof window.exportBatchKatexExamsVectorPDF === 'function') {
+        return await window.exportBatchKatexExamsVectorPDF(set, prePlan.katexExams, {
+          mode: part,
+          insertBlankForDuplex
+        });
+      }
+      pdfNotify('Trình xuất PDF Vector KaTeX chưa sẵn sàng.', 'warning');
     } else {
       pdfNotify(
         part === 'answer'
@@ -2638,7 +2644,7 @@ async function exportBatchExamSetsPdf(setId, examIds, options = {}) {
 
     let msg = `${mode === 'print' ? 'Đang in' : 'Đã xuất'} ${res.includedCount} đề PDF (${res.totalExamPages} trang ${part === 'answer' ? 'đáp án' : 'đề'} + ${res.blankPagesAdded} trang trắng = ${res.totalOutputPages} trang · ${res.sheetsA4} tờ A4).`;
     if (res.katexExams.length > 0) {
-      msg += ` Lưu ý: ${res.katexExams.length} đề KaTeX sẽ hỗ trợ in gộp Vector ở Phase 4.`;
+      msg += ` Đã tách ${res.katexExams.length} đề KaTeX sang luồng in PDF Vector.`;
     }
     if (res.missingRangePdfExams.length > 0) {
       msg += ` Bỏ qua ${res.missingRangePdfExams.length} đề chưa gán trang.`;

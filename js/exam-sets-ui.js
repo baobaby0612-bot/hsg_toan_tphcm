@@ -525,28 +525,45 @@ function renderBatchToolbars(activeSet, filtered) {
             missingRangePdfExams: []
           };
 
+    const hasPdfValid = plan.validPdfEntries && plan.validPdfEntries.length > 0;
+    const hasKatex = plan.katexExams && plan.katexExams.length > 0;
     const noticeParts = [];
-    if (plan.katexExams.length > 0) {
-      noticeParts.push(`${plan.katexExams.length} đề KaTeX sẽ tách luồng in Vector ở Phase 4`);
+    if (hasPdfValid && hasKatex) {
+      noticeParts.push(
+        `Chế độ Hybrid: xuất file PDF gộp cho ${plan.validPdfEntries.length} đề PDF và mở in PDF Vector cho ${plan.katexExams.length} đề KaTeX`
+      );
     }
     if (plan.missingRangePdfExams.length > 0) {
       noticeParts.push(`${plan.missingRangePdfExams.length} đề PDF chưa gán trang`);
     }
 
+    const summaryLineHTML =
+      !hasPdfValid && hasKatex
+        ? `
+          <div class="es-batch-summary-line">
+            <i class="fa-solid fa-square-root-variable text-amber-400"></i>
+            <span>
+              Đã chọn <strong>${plan.katexExams.length}</strong> đề KaTeX ·
+              Xuất / In <strong>PDF Vector A4</strong> chuẩn Sở GD&amp;ĐT TP.HCM
+              ${esInsertBlankForDuplex ? ' (ngắt trang lẻ/chẵn in 2 mặt)' : ''}
+            </span>
+          </div>
+        `
+        : `
+          <div class="es-batch-summary-line">
+            <i class="fa-solid fa-layer-group text-emerald-400"></i>
+            <span>
+              Đã chọn <strong>${selectedCount}</strong> đề${hasPdfValid ? ` · <strong>${plan.totalExamPages}</strong> trang đề PDF + <strong>${plan.blankPagesAdded}</strong> trang trắng = <strong class="text-emerald-400">${plan.totalOutputPages} trang</strong> (<strong>${plan.sheetsA4}</strong> tờ giấy A4 khi in 2 mặt)` : ''}
+              ${hasKatex ? ` + <strong>${plan.katexExams.length}</strong> đề KaTeX Vector` : ''}
+            </span>
+          </div>
+        `;
+
     actionBar.classList.remove('hidden');
     actionBar.innerHTML = `
       <div class="es-batch-action-top">
         <div class="es-batch-summary-block">
-          <div class="es-batch-summary-line">
-            <i class="fa-solid fa-layer-group text-emerald-400"></i>
-            <span>
-              Đã chọn <strong>${selectedCount}</strong> đề ·
-              <strong>${plan.totalExamPages}</strong> trang đề +
-              <strong>${plan.blankPagesAdded}</strong> trang trắng =
-              <strong class="text-emerald-400">${plan.totalOutputPages} trang</strong>
-              (<strong>${plan.sheetsA4}</strong> tờ giấy A4 khi in 2 mặt)
-            </span>
-          </div>
+          ${summaryLineHTML}
           ${
             noticeParts.length > 0
               ? `<div class="es-batch-mixed-note"><i class="fa-solid fa-circle-info"></i> ${esEsc(noticeParts.join(' · '))}</div>`
@@ -597,7 +614,7 @@ function renderExamSetsListOnly() {
       <div class="empty-state">
         <i class="fa-regular fa-file-lines text-slate-500" style="font-size:22px;"></i>
         <p class="text-sm font-medium">Bộ đề "${esEsc(activeSet.name)}" chưa có đề nào.</p>
-        <p class="text-xs text-slate-400">Bấm <strong>"+ Thêm đề lẻ"</strong> để thêm đề ngay, dùng <strong>"+ Tách PDF bộ đề"</strong> để tách tự động, hoặc <strong>"+ Nhập đề KaTeX"</strong> (Phase 4).</p>
+        <p class="text-xs text-slate-400">Bấm <strong>"+ Thêm đề lẻ"</strong> để thêm đề ngay, dùng <strong>"+ Tách PDF bộ đề"</strong> để tách tự động, hoặc <strong>"+ Nhập đề KaTeX"</strong> từ Gemini/JSON.</p>
         <div class="flex flex-wrap gap-2 justify-center mt-2">
           <button type="button" onclick="esOpenAddExamModal('${esEsc(activeSet.id)}')" class="btn-primary btn-sm">
             <i class="fa-solid fa-plus"></i> Thêm đề lẻ đầu tiên
@@ -852,16 +869,75 @@ function esToggleDuplexBlank(checked) {
   renderExamSetsListOnly();
 }
 
-function esRunBatchExport(setId, part = 'exam', mode = 'download') {
-  if (typeof window.exportBatchExamSetsPdf !== 'function') {
-    esNotify('Chức năng gộp PDF chưa sẵn sàng.', 'error');
+async function esRunBatchExport(setId, part = 'exam', mode = 'download') {
+  const sets = typeof window.getVisibleExamSets === 'function' ? window.getVisibleExamSets() : [];
+  const set = sets.find((s) => s.id === setId);
+  if (!set) return;
+
+  const selectedExams = (set.exams || [])
+    .filter((ex) => esSelectedExamIds.has(ex.id))
+    .sort((a, b) => (a.order || 0) - (b.order || 0));
+
+  if (selectedExams.length === 0) {
+    esNotify('Chưa chọn đề nào để xuất gộp.', 'warning');
     return;
   }
-  window.exportBatchExamSetsPdf(setId, Array.from(esSelectedExamIds), {
-    part,
-    insertBlankForDuplex: esInsertBlankForDuplex,
-    mode
-  });
+
+  const pdfExams = selectedExams.filter((ex) => ex.type !== 'katex');
+  const katexExams = selectedExams.filter((ex) => ex.type === 'katex');
+
+  // Case 1: Pure KaTeX batch export (Vector PDF)
+  if (pdfExams.length === 0 && katexExams.length > 0) {
+    if (typeof window.exportBatchKatexExamsVectorPDF !== 'function') {
+      esNotify('Trình xuất PDF Vector KaTeX chưa sẵn sàng.', 'error');
+      return;
+    }
+    await window.exportBatchKatexExamsVectorPDF(set, katexExams, {
+      mode: part === 'answer' ? 'answer' : 'exam',
+      insertBlankForDuplex: esInsertBlankForDuplex
+    });
+    return;
+  }
+
+  // Case 2: Pure PDF batch export
+  if (katexExams.length === 0) {
+    if (typeof window.exportBatchExamSetsPdf !== 'function') {
+      esNotify('Chức năng gộp PDF chưa sẵn sàng.', 'error');
+      return;
+    }
+    await window.exportBatchExamSetsPdf(setId, Array.from(esSelectedExamIds), {
+      part,
+      insertBlankForDuplex: esInsertBlankForDuplex,
+      mode
+    });
+    return;
+  }
+
+  // Case 3: Hybrid Mixed (both PDF + KaTeX selected together) -> transparent 2-step export
+  const pdfIds = pdfExams.map((ex) => ex.id);
+  let pdfOk = false;
+  if (typeof window.exportBatchExamSetsPdf === 'function') {
+    pdfOk = await window.exportBatchExamSetsPdf(setId, pdfIds, {
+      part,
+      insertBlankForDuplex: esInsertBlankForDuplex,
+      mode: 'download'
+    });
+  }
+
+  if (typeof window.exportBatchKatexExamsVectorPDF === 'function') {
+    if (pdfOk) {
+      await new Promise((r) => setTimeout(r, 350));
+    }
+    await window.exportBatchKatexExamsVectorPDF(set, katexExams, {
+      mode: part === 'answer' ? 'answer' : 'exam',
+      insertBlankForDuplex: esInsertBlankForDuplex
+    });
+  }
+
+  esNotify(
+    `Chế độ Hybrid: đã xuất file gộp cho ${pdfExams.length} đề PDF và mở hộp thoại in PDF Vector cho ${katexExams.length} đề KaTeX!`,
+    'info'
+  );
 }
 
 function esSetExamStatus(setId, examId, status) {
@@ -1223,7 +1299,7 @@ function esTriggerKatexImport() {
   if (typeof window.openKatexExamImportModal === 'function') {
     window.openKatexExamImportModal();
   } else {
-    esNotify('Trình Nhập Đề KaTeX trọn bộ sẽ được kích hoạt ở Phase 4.', 'info');
+    esNotify('Trình Nhập Đề KaTeX đang được tải...', 'info');
   }
 }
 
@@ -1247,9 +1323,21 @@ function esOpenExamViewer(setId, examId) {
   openExamSetViewer(setId, examId);
 }
 
-function esExportSingleExamPdf(setId, examId, mode = 'download') {
+function esExportSingleExamPdf(setId, examId, mode = 'download', part = 'exam') {
+  const sets = typeof window.getVisibleExamSets === 'function' ? window.getVisibleExamSets() : [];
+  const set = sets.find((s) => s.id === setId);
+  const exam = set?.exams?.find((e) => e.id === examId);
+  if (exam && exam.type === 'katex') {
+    if (typeof window.exportKatexExamVectorPDF === 'function') {
+      window.exportKatexExamVectorPDF(set, exam, part);
+    } else {
+      esNotify('Trình xuất PDF Vector KaTeX chưa sẵn sàng.', 'error');
+    }
+    return;
+  }
+
   if (typeof window.exportSingleExamSetPdf === 'function') {
-    window.exportSingleExamSetPdf(setId, examId, 'exam', mode);
+    window.exportSingleExamSetPdf(setId, examId, part, mode);
   } else {
     esNotify('Chức năng cắt & xuất PDF riêng phần Đề đang được tải...', 'error');
   }
@@ -1393,6 +1481,14 @@ async function esToggleViewerFit() {
 function esViewerExportPdf(part = 'exam', mode = 'download') {
   const { set, exam } = esGetViewerContext();
   if (!set || !exam) return;
+  if (exam.type === 'katex') {
+    if (typeof window.exportKatexExamVectorPDF === 'function') {
+      window.exportKatexExamVectorPDF(set, exam, part);
+    } else {
+      esNotify('Trình xuất PDF Vector KaTeX chưa sẵn sàng.', 'error');
+    }
+    return;
+  }
   if (typeof window.exportSingleExamSetPdf === 'function') {
     window.exportSingleExamSetPdf(set.id, exam.id, part, mode);
   }
@@ -1431,20 +1527,34 @@ async function renderActiveViewerContent() {
   if (tabAns) tabAns.classList.toggle('active', isAnswer);
 
   if (exam.type === 'katex') {
-    if (indicatorEl) {
-      const qCount = Array.isArray(exam.questions) ? exam.questions.length : 0;
-      indicatorEl.textContent = `${isAnswer ? 'Đáp án KaTeX' : 'Đề thi KaTeX'} · ${qCount} câu`;
+    if (typeof window.cancelViewerPdfRender === 'function') window.cancelViewerPdfRender();
+    const qCount = Array.isArray(exam.questions) ? exam.questions.length : 0;
+    if (btnDlExam) btnDlExam.disabled = qCount === 0;
+    if (btnPrintExam) btnPrintExam.disabled = qCount === 0;
+    if (btnDlAns) {
+      btnDlAns.classList.toggle('hidden', !isAnswer);
+      btnDlAns.disabled = qCount === 0;
     }
-    if (btnDlAns) btnDlAns.classList.toggle('hidden', !isAnswer);
+
+    if (indicatorEl) {
+      indicatorEl.textContent = `${isAnswer ? 'Đáp án KaTeX (Vector A4)' : 'Đề thi KaTeX (Vector A4)'} · ${qCount} câu`;
+    }
 
     if (typeof window.renderKatexExamInViewer === 'function') {
-      window.renderKatexExamInViewer(set, exam, esViewerState.activeTab, pagesEl);
+      const renderRes = window.renderKatexExamInViewer(set, exam, esViewerState.activeTab, pagesEl, {
+        stageEl,
+        zoomScale: esViewerState.zoomScale,
+        fitWidth: esViewerState.fitWidth
+      });
+      if (renderRes && renderRes.effectiveScale) {
+        esViewerState.lastEffectiveScale = renderRes.effectiveScale;
+      }
     } else {
       pagesEl.innerHTML = `
         <div class="es-viewer-empty-card">
           <i class="fa-solid fa-square-root-variable text-indigo-400" style="font-size:28px;"></i>
-          <h4>Đề KaTeX (${Array.isArray(exam.questions) ? exam.questions.length : 0} câu)</h4>
-          <p>Trình hiển thị &amp; xuất PDF Vector A4 chuẩn Sở GD&amp;ĐT TP.HCM cho đề KaTeX sẽ được mở khóa ở Phase 4.</p>
+          <h4>Đề KaTeX (${qCount} câu)</h4>
+          <p>Không tải được module hiển thị KaTeX.</p>
         </div>
       `;
     }
@@ -1863,12 +1973,26 @@ async function esSubmitExamSetToStudyOS() {
   esNotify('Đã mở StudyOS 2027 kèm sẵn kết quả đề thi!', 'info');
 }
 
+let esViewerResizeTimer = null;
+
 function initExamSetsUI() {
   if (typeof window.loadExamSets === 'function') {
     window.loadExamSets();
   }
   updateExamSetsSidebarBadge();
   refreshExamSetsBlobAvailability(false);
+
+  if (!window.__esViewerResizeBound) {
+    window.__esViewerResizeBound = true;
+    window.addEventListener('resize', () => {
+      const modal = document.getElementById('exam-set-viewer-modal');
+      if (!modal || modal.classList.contains('hidden') || !esViewerState.fitWidth) return;
+      clearTimeout(esViewerResizeTimer);
+      esViewerResizeTimer = setTimeout(() => {
+        renderActiveViewerContent();
+      }, 150);
+    });
+  }
 }
 
 // Expose globals
@@ -1929,4 +2053,5 @@ window.esCloseSendToStudyOSModal = esCloseSendToStudyOSModal;
 window.esToggleStudyOSPendingUI = esToggleStudyOSPendingUI;
 window.buildExamSetStudyOSPayload = buildExamSetStudyOSPayload;
 window.esSubmitExamSetToStudyOS = esSubmitExamSetToStudyOS;
+window.renderActiveViewerContent = renderActiveViewerContent;
 window.esGetSelectedExamIds = () => new Set(esSelectedExamIds);

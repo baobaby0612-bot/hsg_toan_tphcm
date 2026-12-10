@@ -1675,4 +1675,343 @@ button.es-stat-chip.active {
   }
 }
 
+/* ===================== PHASE 4: KATEX EXAM IMPORT MODAL & VIEWER ===================== */
+.es-kx-modal-card {
+  max-width: 1040px;
+}
+
+.es-kx-modal-body {
+  gap: 14px;
+}
+
+.es-kx-dest-box {
+  background: var(--bg-root);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.es-kx-dest-radios {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.es-kx-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-main);
+  cursor: pointer;
+}
+
+.es-kx-radio input[type="radio"] {
+  accent-color: var(--accent);
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+
+.es-kx-dest-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.es-kx-error-box {
+  background: var(--sub-hsg-bg);
+  border: 1px solid rgba(242, 139, 130, 0.45);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--sub-hsg);
+  font-size: 12.5px;
+}
+
+.es-kx-error-box p {
+  color: var(--text-main);
+  margin-top: 3px;
+}
+
+.es-kx-exam-card {
+  background: var(--bg-root);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.es-kx-exam-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.es-kx-exam-meta-inputs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  flex: 1;
+  min-width: 240px;
+}
+
+.es-kx-mini-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.es-kx-mini-field input[type="number"] {
+  width: 64px;
+  padding: 5px 7px;
+  font-family: 'JetBrains Mono', monospace;
+  text-align: center;
+}
+
+.es-kx-mini-field.grow {
+  flex: 1;
+  min-width: 170px;
+}
+
+.es-kx-exam-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.es-kx-q-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.es-kx-q-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.14s ease;
+}
+
+.es-kx-q-card:hover,
+.es-kx-q-card:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.es-kx-q-card.needs-diagram {
+  border-color: rgba(253, 214, 99, 0.5);
+}
+
+.es-kx-q-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.es-kx-q-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.es-kx-q-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.es-kx-q-problem {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-main);
+  background: var(--bg-root);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 9px 11px;
+}
+
+.es-kx-q-problem p {
+  margin-bottom: 5px;
+}
+
+.es-kx-q-problem p:last-child {
+  margin-bottom: 0;
+}
+
+.es-kx-q-media-box {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.es-kx-q-media-box img {
+  max-height: 200px;
+  max-width: 100%;
+  object-fit: contain;
+  border-radius: 4px;
+}
+
+.es-kx-q-svg-box {
+  background: var(--bg-root);
+}
+
+.es-kx-q-svg-box svg {
+  max-width: 100%;
+  max-height: 200px;
+  height: auto;
+}
+
+.es-kx-q-drop-hint {
+  border: 1.5px dashed rgba(253, 214, 99, 0.55);
+  background: var(--sub-ly-bg);
+  border-radius: var(--radius-sm);
+  padding: 9px 11px;
+  font-size: 12px;
+  color: var(--sub-ly);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.es-kx-q-drop-hint:hover {
+  border-color: var(--sub-ly);
+}
+
+.es-kx-q-solution-details {
+  background: var(--bg-root);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  font-size: 12.5px;
+}
+
+.es-kx-q-solution-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.es-kx-q-solution {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  color: var(--text-main);
+  line-height: 1.55;
+}
+
+/* KaTeX Viewer Wrapper inside #es-viewer-pages-container */
+.es-katex-viewer-wrap {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  overflow-x: auto;
+}
+
+.es-katex-paper-scaler {
+  width: 210mm;
+  max-width: none;
+  flex-shrink: 0;
+}
+
+.es-katex-q-diag-bar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-family: 'Inter', sans-serif !important;
+  font-weight: 500;
+}
+
+.es-katex-diag-needed {
+  font-family: 'Inter', sans-serif !important;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #b45309 !important;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  padding: 1px 6px;
+  border-radius: 99px;
+}
+
+.es-katex-q-diag-btn {
+  font-family: 'Inter', sans-serif !important;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #1e3a8a !important;
+  background: #eff6ff;
+  border: 1px solid #93c5fd;
+  padding: 2px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: background 0.14s ease;
+}
+
+.es-katex-q-diag-btn:hover {
+  background: #dbeafe;
+}
+
+@media (max-width: 960px) {
+  .es-kx-exam-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .es-kx-exam-meta-inputs {
+    min-width: 0;
+  }
+
+  .es-kx-mini-field.grow {
+    min-width: 140px;
+  }
+
+  .es-kx-dest-actions {
+    justify-content: stretch;
+  }
+
+  .es-kx-dest-actions > button {
+    flex: 1 1 auto;
+  }
+}
+
 

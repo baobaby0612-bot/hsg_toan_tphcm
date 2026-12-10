@@ -35,6 +35,11 @@ const CLIENT_ID = 'hsg_' + Math.random().toString(36).slice(2, 10);
 const MAX_DOC_BYTES = 700 * 1024;
 const MAX_SINGLE_IMG_BYTES = 450 * 1024;
 const MAX_CHUNKS_PER_SECTION = 20;
+const MAX_EXAM_SETS_CHUNKS = 120;
+
+function getMaxChunksLimit(rootName) {
+  return rootName === 'hsg_exam_sets' ? MAX_EXAM_SETS_CHUNKS : MAX_CHUNKS_PER_SECTION;
+}
 
 let auth = null;
 let db = null;
@@ -461,7 +466,8 @@ function packExamSetsChunks(items, meta, maxBytes = MAX_DOC_BYTES) {
   let droppedMediaCount = 0;
   let skippedCount = 0;
 
-  const makeSingleDoc = (item) => buildChunkSkeleton('examSets', [item], 0, MAX_CHUNKS_PER_SECTION, meta);
+  const makeSingleDoc = (item) =>
+    buildChunkSkeleton('examSets', [item], 0, MAX_EXAM_SETS_CHUNKS, meta);
 
   for (const setItem of list) {
     if (!setItem || typeof setItem !== 'object') continue;
@@ -479,42 +485,82 @@ function packExamSetsChunks(items, meta, maxBytes = MAX_DOC_BYTES) {
     }
 
     let currentSlice = [];
-    for (const rawEx of exams) {
-      let ex = rawEx;
-      const singleExDoc = makeSingleDoc({ ...baseSet, exams: [ex] });
-      if (utf8ByteSize(singleExDoc) > safeLimit) {
-        const strippedQs = Array.isArray(ex.questions)
-          ? ex.questions.map((q) => {
-              if (q && q.diagramImg) {
-                droppedMediaCount++;
-                return { ...q, diagramImg: '' };
-              }
-              return q;
-            })
-          : [];
-        ex = { ...ex, questions: strippedQs };
-        if (utf8ByteSize(makeSingleDoc({ ...baseSet, exams: [ex] })) > safeLimit) {
-          skippedCount++;
-          continue;
-        }
-      }
-
+    const flushCurrentSlice = () => {
       if (currentSlice.length > 0) {
-        const candDoc = makeSingleDoc({ ...baseSet, exams: [...currentSlice, ex] });
-        if (utf8ByteSize(candDoc) > safeLimit) {
-          expanded.push({ ...baseSet, exams: currentSlice });
-          currentSlice = [];
-        }
+        expanded.push({ ...baseSet, exams: currentSlice });
+        currentSlice = [];
       }
-      currentSlice.push(ex);
+    };
+
+    for (const rawEx of exams) {
+      const ex = rawEx;
+      const singleExDoc = makeSingleDoc({ ...baseSet, exams: [ex] });
+      if (utf8ByteSize(singleExDoc) <= safeLimit) {
+        if (currentSlice.length > 0) {
+          const candDoc = makeSingleDoc({ ...baseSet, exams: [...currentSlice, ex] });
+          if (utf8ByteSize(candDoc) > safeLimit) {
+            flushCurrentSlice();
+          }
+        }
+        currentSlice.push(ex);
+        continue;
+      }
+
+      // Single exam exceeds safeLimit (e.g., multiple Base64 images in 1 KaTeX exam) -> split at question level
+      flushCurrentSlice();
+      const rawQuestions = Array.isArray(ex.questions) ? ex.questions : [];
+      if (rawQuestions.length === 0) {
+        skippedCount++;
+        continue;
+      }
+
+      const exBase = { ...ex, questions: [], questionSlicePart: true };
+      let qSlice = [];
+      for (let qIdx = 0; qIdx < rawQuestions.length; qIdx++) {
+        let qEntry = { ...rawQuestions[qIdx], qIdx };
+        const singleQDoc = makeSingleDoc({
+          ...baseSet,
+          exams: [{ ...exBase, questions: [qEntry] }]
+        });
+        if (utf8ByteSize(singleQDoc) > safeLimit) {
+          const strippedQ = { ...qEntry };
+          if (strippedQ.diagramImg) {
+            strippedQ.diagramImg = '';
+            droppedMediaCount++;
+          }
+          if (utf8ByteSize(makeSingleDoc({ ...baseSet, exams: [{ ...exBase, questions: [strippedQ] }] })) > safeLimit && strippedQ.diagramSVG) {
+            strippedQ.diagramSVG = '';
+            droppedMediaCount++;
+          }
+          if (utf8ByteSize(makeSingleDoc({ ...baseSet, exams: [{ ...exBase, questions: [strippedQ] }] })) > safeLimit) {
+            skippedCount++;
+            continue;
+          }
+          qEntry = strippedQ;
+        }
+
+        if (qSlice.length > 0) {
+          const candQDoc = makeSingleDoc({
+            ...baseSet,
+            exams: [{ ...exBase, questions: [...qSlice, qEntry] }]
+          });
+          if (utf8ByteSize(candQDoc) > safeLimit) {
+            expanded.push({ ...baseSet, exams: [{ ...exBase, questions: qSlice }] });
+            qSlice = [];
+          }
+        }
+        qSlice.push(qEntry);
+      }
+
+      if (qSlice.length > 0) {
+        expanded.push({ ...baseSet, exams: [{ ...exBase, questions: qSlice }] });
+      }
     }
 
-    if (currentSlice.length > 0) {
-      expanded.push({ ...baseSet, exams: currentSlice });
-    }
+    flushCurrentSlice();
   }
 
-  const packed = packArrayChunks(expanded, 'examSets', meta, maxBytes);
+  const packed = packArrayChunks(expanded, 'examSets', meta, maxBytes, MAX_EXAM_SETS_CHUNKS);
   return {
     chunks: packed.chunks,
     droppedMediaCount: packed.droppedMediaCount + droppedMediaCount,
@@ -533,7 +579,7 @@ function buildChunkSkeleton(fieldName, emptyVal, index, totalPlaceholder, meta) 
   };
 }
 
-function packArrayChunks(items, fieldName, meta, maxBytes = MAX_DOC_BYTES) {
+function packArrayChunks(items, fieldName, meta, maxBytes = MAX_DOC_BYTES, maxChunks = MAX_CHUNKS_PER_SECTION) {
   const list = Array.isArray(items) ? items : [];
   const safeLimit = Math.max(16 * 1024, maxBytes - 512);
   const chunks = [];
@@ -548,18 +594,18 @@ function packArrayChunks(items, fieldName, meta, maxBytes = MAX_DOC_BYTES) {
     let item = list[i];
     if (!item || typeof item !== 'object') continue;
 
-    let singleDoc = makeDoc([item], chunks.length, MAX_CHUNKS_PER_SECTION);
+    let singleDoc = makeDoc([item], chunks.length, maxChunks);
     if (utf8ByteSize(singleDoc) > safeLimit) {
       const stripped = { ...item };
       if (stripped.diagramImg) {
         stripped.diagramImg = '';
         droppedMediaCount++;
       }
-      singleDoc = makeDoc([stripped], chunks.length, MAX_CHUNKS_PER_SECTION);
+      singleDoc = makeDoc([stripped], chunks.length, maxChunks);
       if (utf8ByteSize(singleDoc) > safeLimit && stripped.diagramSVG) {
         stripped.diagramSVG = '';
         droppedMediaCount++;
-        singleDoc = makeDoc([stripped], chunks.length, MAX_CHUNKS_PER_SECTION);
+        singleDoc = makeDoc([stripped], chunks.length, maxChunks);
       }
       if (utf8ByteSize(singleDoc) > safeLimit) {
         skippedCount++;
@@ -569,11 +615,11 @@ function packArrayChunks(items, fieldName, meta, maxBytes = MAX_DOC_BYTES) {
     }
 
     if (current.length > 0) {
-      const candidateDoc = makeDoc([...current, item], chunks.length, MAX_CHUNKS_PER_SECTION);
+      const candidateDoc = makeDoc([...current, item], chunks.length, maxChunks);
       if (utf8ByteSize(candidateDoc) > safeLimit) {
         chunks.push(current);
         current = [];
-        if (chunks.length >= MAX_CHUNKS_PER_SECTION) {
+        if (chunks.length >= maxChunks) {
           skippedCount += list.length - i;
           break;
         }
@@ -584,7 +630,7 @@ function packArrayChunks(items, fieldName, meta, maxBytes = MAX_DOC_BYTES) {
   }
 
   if (current.length > 0 || chunks.length === 0) {
-    if (chunks.length < MAX_CHUNKS_PER_SECTION) {
+    if (chunks.length < maxChunks) {
       chunks.push(current);
     } else {
       skippedCount += current.length;
@@ -758,6 +804,7 @@ async function writeChunkedSection(rootName, chunks) {
 
 async function loadSectionWithChunks(rootName, rootData, readDocFn = null) {
   if (!rootData || typeof rootData !== 'object') return rootData;
+  const maxAllowedChunks = getMaxChunksLimit(rootName);
   const chunkCount = Math.max(1, Number(rootData.chunkCount) || 1);
   lastKnownChunkCount[rootName] = Math.max(lastKnownChunkCount[rootName] || 1, chunkCount);
 
@@ -765,7 +812,7 @@ async function loadSectionWithChunks(rootName, rootData, readDocFn = null) {
 
   const getter = readDocFn || ((name) => getDoc(getUserDocRef(name)));
   const extraIndices = [];
-  for (let i = 1; i < chunkCount && i < MAX_CHUNKS_PER_SECTION; i++) {
+  for (let i = 1; i < chunkCount && i < maxAllowedChunks; i++) {
     extraIndices.push(i);
   }
 
@@ -813,6 +860,21 @@ async function loadSectionWithChunks(rootName, rootData, readDocFn = null) {
 
   if (rootName === 'hsg_exam_sets') {
     const mergedSetMap = new Map();
+    const sanitizeExamSliceProps = (ex) => {
+      if (!ex || typeof ex !== 'object') return ex;
+      const copy = { ...ex };
+      delete copy.questionSlicePart;
+      if (Array.isArray(copy.questions)) {
+        copy.questions = copy.questions.map((q) => {
+          if (!q || typeof q !== 'object') return q;
+          const qCopy = { ...q };
+          delete qCopy.qIdx;
+          return qCopy;
+        });
+      }
+      return copy;
+    };
+
     const addExamSets = (arr) => {
       if (!Array.isArray(arr)) return;
       arr.forEach((setItem) => {
@@ -821,7 +883,8 @@ async function loadSectionWithChunks(rootName, rootData, readDocFn = null) {
         delete cleanSet.examSlicePart;
         const existing = mergedSetMap.get(cleanSet.id);
         if (!existing) {
-          mergedSetMap.set(cleanSet.id, cleanSet);
+          const initExams = (Array.isArray(cleanSet.exams) ? cleanSet.exams : []).map((ex) => ({ ...ex }));
+          mergedSetMap.set(cleanSet.id, { ...cleanSet, exams: initExams });
         } else {
           const examMap = new Map();
           (Array.isArray(existing.exams) ? existing.exams : []).forEach((ex) => {
@@ -830,8 +893,35 @@ async function loadSectionWithChunks(rootName, rootData, readDocFn = null) {
           (Array.isArray(cleanSet.exams) ? cleanSet.exams : []).forEach((ex) => {
             if (!ex || !ex.id) return;
             const prevEx = examMap.get(ex.id);
-            if (!prevEx || (Number(ex.updatedAt) || 0) >= (Number(prevEx.updatedAt) || 0)) {
-              examMap.set(ex.id, ex);
+            if (!prevEx) {
+              examMap.set(ex.id, { ...ex });
+              return;
+            }
+            const hasQuestionParts = Boolean(ex.questionSlicePart || prevEx.questionSlicePart);
+            if (hasQuestionParts) {
+              const qMap = new Map();
+              const putQs = (qs) => {
+                if (!Array.isArray(qs)) return;
+                qs.forEach((q, idx) => {
+                  if (!q || typeof q !== 'object') return;
+                  const key = Number.isFinite(Number(q.qIdx)) ? Number(q.qIdx) : idx;
+                  qMap.set(key, { ...q });
+                });
+              };
+              putQs(prevEx.questions);
+              putQs(ex.questions);
+              const mergedQs = Array.from(qMap.entries())
+                .sort((a, b) => a[0] - b[0])
+                .map((entry) => entry[1]);
+              const baseEx =
+                (Number(ex.updatedAt) || 0) >= (Number(prevEx.updatedAt) || 0)
+                  ? { ...ex }
+                  : { ...prevEx };
+              baseEx.questions = mergedQs;
+              baseEx.questionSlicePart = true;
+              examMap.set(ex.id, baseEx);
+            } else if ((Number(ex.updatedAt) || 0) >= (Number(prevEx.updatedAt) || 0)) {
+              examMap.set(ex.id, { ...ex });
             }
           });
           const pickNewer = (Number(cleanSet.updatedAt) || 0) >= (Number(existing.updatedAt) || 0);
@@ -842,15 +932,24 @@ async function loadSectionWithChunks(rootName, rootData, readDocFn = null) {
         }
       });
     };
+
     addExamSets(rootData.examSets);
     extraSnaps.forEach((snap) => {
       if (snap && snap.exists && snap.exists()) {
         addExamSets(snap.data()?.examSets);
       }
     });
+
+    const finalizedSets = Array.from(mergedSetMap.values()).map((setItem) => ({
+      ...setItem,
+      exams: (Array.isArray(setItem.exams) ? setItem.exams : [])
+        .map(sanitizeExamSliceProps)
+        .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0))
+    }));
+
     return {
       ...rootData,
-      examSets: Array.from(mergedSetMap.values())
+      examSets: finalizedSets
     };
   }
 
@@ -1225,6 +1324,17 @@ function initSyncModule() {
     }
   });
 }
+
+window.HsgExamSetsSyncDebug = {
+  cleanExamSetsForCloud,
+  packExamSetsChunks,
+  loadSectionWithChunks,
+  sanitizeForFirestore,
+  utf8ByteSize,
+  MAX_DOC_BYTES,
+  MAX_SINGLE_IMG_BYTES,
+  MAX_EXAM_SETS_CHUNKS
+};
 
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', initSyncModule);

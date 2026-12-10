@@ -518,6 +518,16 @@ function deleteExamSet(setId) {
   return true;
 }
 
+function recomputeExamSetMode(set) {
+  if (!set || !Array.isArray(set.exams)) return 'pdf';
+  const hasPdf = set.exams.some((e) => e && e.type === 'pdf');
+  const hasKatex = set.exams.some((e) => e && e.type === 'katex');
+  if (hasPdf && hasKatex) return 'hybrid';
+  if (hasKatex) return 'katex';
+  if (hasPdf) return 'pdf';
+  return set.mode || 'pdf';
+}
+
 function addExamItemToSet(setId, examData = {}) {
   const set = window.examSets.find((s) => s.id === setId && !s.deleted);
   if (!set) return null;
@@ -532,12 +542,70 @@ function addExamItemToSet(setId, examData = {}) {
   );
   set.exams.push(item);
   set.exams.sort((a, b) => a.order - b.order);
-  if (item.type === 'katex' && set.mode === 'pdf' && set.exams.some((e) => e.type === 'pdf')) {
-    set.mode = 'hybrid';
-  }
+  set.mode = recomputeExamSetMode(set);
   set.updatedAt = Date.now();
   saveExamSets();
   return item;
+}
+
+function addKatexExamsToSet(setId, katexExams = []) {
+  const set = window.examSets.find((s) => s.id === setId && !s.deleted);
+  if (!set || !Array.isArray(katexExams) || katexExams.length === 0) return [];
+
+  const now = Date.now();
+  let nextOrder = set.exams.reduce((m, ex) => Math.max(m, Number(ex.order) || 0), 0) + 1;
+  const added = [];
+
+  katexExams.forEach((rawEx) => {
+    const orderNum = Number(rawEx.order) > 0 ? Number(rawEx.order) : nextOrder;
+    nextOrder = Math.max(nextOrder, orderNum) + 1;
+    const item = normalizeExamItem(
+      {
+        ...rawEx,
+        id: rawEx.id || esGenerateId('ex'),
+        type: 'katex',
+        order: orderNum,
+        pdfBlobId: '',
+        examPages: null,
+        answerPages: null,
+        updatedAt: now
+      },
+      orderNum
+    );
+    set.exams.push(item);
+    added.push(item);
+  });
+
+  set.exams.sort((a, b) => a.order - b.order);
+  set.mode = recomputeExamSetMode(set);
+  set.updatedAt = now;
+  window.activeExamSetId = set.id;
+  saveExamSets();
+  return added;
+}
+
+function updateKatexExamQuestionMedia(setId, examId, qIdx, mediaPatch = {}) {
+  const set = window.examSets.find((s) => s.id === setId && !s.deleted);
+  if (!set) return null;
+  const exam = set.exams.find((e) => e.id === examId);
+  if (!exam || !Array.isArray(exam.questions) || !exam.questions[qIdx]) return null;
+
+  const q = exam.questions[qIdx];
+  if (typeof mediaPatch.diagramImg === 'string') {
+    q.diagramImg = mediaPatch.diagramImg;
+  }
+  if (typeof mediaPatch.diagramSVG === 'string') {
+    q.diagramSVG = mediaPatch.diagramSVG;
+  }
+  if (typeof mediaPatch.needsDiagram === 'boolean') {
+    q.needsDiagram = mediaPatch.needsDiagram;
+  }
+
+  const now = Date.now();
+  exam.updatedAt = now;
+  set.updatedAt = now;
+  saveExamSets();
+  return q;
 }
 
 function setExamItemStatus(setId, examId, status) {
@@ -582,6 +650,7 @@ function deleteExamItem(setId, examId) {
   const before = set.exams.length;
   set.exams = set.exams.filter((e) => e.id !== examId);
   if (set.exams.length === before) return false;
+  set.mode = recomputeExamSetMode(set);
   set.updatedAt = Date.now();
   saveExamSets();
   return true;
@@ -762,6 +831,9 @@ window.updateExamSetPdfMeta = updateExamSetPdfMeta;
 window.renameExamSet = renameExamSet;
 window.deleteExamSet = deleteExamSet;
 window.addExamItemToSet = addExamItemToSet;
+window.recomputeExamSetMode = recomputeExamSetMode;
+window.addKatexExamsToSet = addKatexExamsToSet;
+window.updateKatexExamQuestionMedia = updateKatexExamQuestionMedia;
 window.setExamItemStatus = setExamItemStatus;
 window.setExamItemScoreAndNote = setExamItemScoreAndNote;
 window.deleteExamItem = deleteExamItem;
