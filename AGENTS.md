@@ -26,6 +26,8 @@ Trang web Ngân hàng 130+ bài toán chọn lọc ôn thi Học sinh giỏi To�
 - **Đồng bộ đám mây (Firebase Auth Google + Firestore)**:
   - Đường dẫn Firestore: `users/{uid}/studyos/{section}` (dùng chung collection với `studyos-2027`).
   - Các document của app HSG Toán: `hsg_progress` (kèm `topicSummary` 6 chuyên đề), `hsg_custom_problems` (tự động chia mảnh `hsg_custom_problems_c*` nếu vượt `700 KB`), `hsg_diagrams` (tự động chia mảnh `hsg_diagrams_c*` nếu vượt `700 KB`), và hộp thư trung gian `hsg_exam_inbox` (đẩy kết quả đề thi thử sang StudyOS 2027).
+- **Tính năng đang lên kế hoạch (`docs/plans/megaplan-exam-sets.md`) — Kho Bộ Đề Riêng**:
+  - Sắp triển khai theo lộ trình 5 Phase: tách biệt hoàn toàn khỏi `PROBLEMS`; dự kiến dùng `localStorage` `hsg_exam_sets_v1` (metadata + đề KaTeX), `IndexedDB` `hsg_exam_sets_pdf_db_v1` (binary PDF nặng trên máy), CDN `pdf-lib 1.17.1` (cắt/ghép PDF), và document Firestore riêng `hsg_exam_sets` (`_c* <= 700 KB`).
 - **Triển khai**: GitHub Pages phục vụ trực tiếp từ nhánh `main`. Phải tăng `?v=N` trong `index.html` mỗi khi sửa CSS hoặc JS.
 
 ---
@@ -45,6 +47,7 @@ Trang web Ngân hàng 130+ bài toán chọn lọc ôn thi Học sinh giỏi To�
 | Đồng bộ Firebase & Mobile Drawer | `js/sync.js` | Đăng nhập Google, sync 2 chiều độc lập 3 khối (`hsg_progress` kèm `topicSummary`, `hsg_custom_problems`, `hsg_diagrams`), làm sạch giá trị chuẩn Firestore, tự động chia mảnh `<= 700 KB` (`_c1`, `_c2`...), hiển thị mã lỗi chi tiết trên UI, expose `isHsgCloudSignedIn()` & `pushExamToStudyOSInbox()` ghi vào `hsg_exam_inbox`, xử lý nút menu mobile. |
 | Stylesheets | `css/style.css`, `css/exam-print.css`, `css/mobile.css` | Giao diện dark đồng bộ StudyOS, định dạng trang in A4 PDF vector, responsive mobile & hiển thị chi tiết lỗi đồng bộ. |
 | PWA Metadata | `manifest.json` | Cấu hình PWA cho HSG Toán TP.HCM. |
+| Tài liệu kế hoạch nhiều Phase | `docs/plans/` | Megaplan & 5 Phase chi tiết cho Kho Bộ Đề Riêng (`megaplan-exam-sets.md`, `phase-1-exam-sets-foundation.md` .. `phase-5-full-qa-stabilization.md`). |
 
 ---
 
@@ -104,3 +107,4 @@ Trang web Ngân hàng 130+ bài toán chọn lọc ôn thi Học sinh giỏi To�
 - **Thanh tìm kiếm & bộ lọc (`.filter-toolbar`) không ghim sticky**: Giữ nguyên trong luồng cuộn bình thường để nằm đầu danh sách và cuộn trôi theo nội dung khi lướt xuống, không che đè thẻ bài toán.
 - **Luôn hỏi thật kỹ khi lập kế hoạch (`/plan`) & tự động chia Phase**: Trước khi chốt bất kỳ kế hoạch chỉnh sửa nào, luôn chủ động đặt câu hỏi thật kỹ mọi điểm chưa rõ, luồng thao tác và lựa chọn thiết kế để tối ưu kết quả; nếu công việc có khối lượng lớn thì tự động chia thành nhiều Phase độc lập và tạo sẵn khung Prompt mở phiên tối ưu cho từng Phase, đồng thời **luôn bắt buộc có 1 Phase cuối cùng để kiểm tra tổng toàn diện toàn bộ tính năng, xác nhận các file ở những Phase trước đã ổn định và sửa triệt để mọi lỗi phát sinh**.
 - **Luôn tự động commit, push tài liệu kế hoạch lên GitHub & in sẵn Prompt Phase 1 không cần hỏi xác nhận**: Sau khi trao đổi/lập kế hoạch nhiều Phase xong, luôn tự động tạo bộ tài liệu Megaplan + các file Phase trong `docs/plans/`, cập nhật `AGENTS.md`, `git commit`, `git push origin main` và in sẵn khung Prompt mở phiên Phase 1 luôn mà không cần hỏi xác nhận lại (chỉ không tự bắt tay code Phase 1 trừ khi chủ dự án yêu cầu rõ).
+- **Kho Bộ Đề Riêng (30 đề HSG TP.HCM — Hybrid PDF + KaTeX)**: Tách biệt hoàn toàn khỏi Ngân hàng câu hỏi (`PROBLEMS`) và tiến độ 6 chuyên đề; file PDF nặng lưu cục bộ bằng IndexedDB (không đẩy binary lên Firestore hay JSON sao lưu), đồng bộ danh sách bộ đề + mốc trang + đề KaTeX qua document Firestore `hsg_exam_sets` (tự chia mảnh `<= 700 KB`), ưu tiên in tiết kiệm giấy (xuất PDF riêng Đề, xem Đáp án trên màn hình, gộp in nhiều đề có tùy chọn tự chèn trang trắng cho đề lẻ trang khi in 2 mặt).
