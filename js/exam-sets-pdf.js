@@ -74,12 +74,13 @@ async function loadPdfDocumentForSplit(file) {
   if (!file) throw new Error('Chưa chọn file PDF.');
 
   const arrayBuffer = await file.arrayBuffer();
+  const initialByteLength = arrayBuffer.byteLength || 0;
   const dataCopy = new Uint8Array(arrayBuffer);
   const loadingTask = pdfjsLib.getDocument({ data: dataCopy });
   const pdfDoc = await loadingTask.promise;
 
   const fileName = String(file.name || 'Bo_De.pdf');
-  const fileSize = Number(file.size) || arrayBuffer.byteLength || 0;
+  const fileSize = Number(file.size) || initialByteLength || 0;
   const totalPages = pdfDoc.numPages || 0;
   const fingerprint = `${fileSize}_${totalPages}_${fileName}`;
   const blobId = `blob_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -2381,8 +2382,12 @@ async function getPdfArrayBufferForSet(set, exam = null) {
   if (!blobId) {
     return { status: 'no-blob-id', blobId: '', arrayBuffer: null };
   }
-  if (viewerPdfState.blobId === blobId && viewerPdfState.arrayBuffer) {
-    return { status: 'ok', blobId, arrayBuffer: viewerPdfState.arrayBuffer };
+  if (
+    viewerPdfState.blobId === blobId &&
+    viewerPdfState.arrayBuffer &&
+    viewerPdfState.arrayBuffer.byteLength > 0
+  ) {
+    return { status: 'ok', blobId, arrayBuffer: viewerPdfState.arrayBuffer.slice(0) };
   }
   if (!window.HsgPdfBlobStore || typeof window.HsgPdfBlobStore.getBlob !== 'function') {
     return { status: 'no-idb', blobId, arrayBuffer: null };
@@ -2398,14 +2403,23 @@ async function getPdfArrayBufferForSet(set, exam = null) {
 async function ensureViewerPdfLoaded(blobId, arrayBuffer) {
   ensurePdfJsWorker();
   if (viewerPdfState.blobId === blobId && viewerPdfState.pdfDoc) {
+    if (
+      (!viewerPdfState.arrayBuffer || viewerPdfState.arrayBuffer.byteLength === 0) &&
+      arrayBuffer &&
+      arrayBuffer.byteLength > 0
+    ) {
+      viewerPdfState.arrayBuffer = arrayBuffer.slice(0);
+    }
     return viewerPdfState.pdfDoc;
   }
   destroyViewerPdfRuntime();
-  const dataCopy = new Uint8Array(arrayBuffer);
-  const loadingTask = pdfjsLib.getDocument({ data: dataCopy });
+  // Clone before handing to PDF.js because PDF.js transfers & detaches the buffer in its Web Worker
+  const cachedBuffer = arrayBuffer.slice(0);
+  const workerData = new Uint8Array(arrayBuffer.slice(0));
+  const loadingTask = pdfjsLib.getDocument({ data: workerData });
   const pdfDoc = await loadingTask.promise;
   viewerPdfState.blobId = blobId;
-  viewerPdfState.arrayBuffer = arrayBuffer;
+  viewerPdfState.arrayBuffer = cachedBuffer;
   viewerPdfState.pdfDoc = pdfDoc;
   return pdfDoc;
 }
