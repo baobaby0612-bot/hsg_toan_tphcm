@@ -2,18 +2,24 @@
    HSG Toán 12 TP.HCM — Core App Logic & StudyOS 2027 UI Renderer
 ============================================================================ */
 
-function renderAllMath() {
-  if (typeof renderMathInElement === 'function') {
-    renderMathInElement(document.body, {
-      delimiters: [
-        { left: '$$', right: '$$', display: true },
-        { left: '$', right: '$', display: false },
-        { left: '\\(', right: '\\)', display: false },
-        { left: '\\[', right: '\\]', display: true }
-      ],
-      throwOnError: false
-    });
-  }
+const KATEX_DELIMITERS = [
+  { left: '$$', right: '$$', display: true },
+  { left: '$', right: '$', display: false },
+  { left: '\\(', right: '\\)', display: false },
+  { left: '\\[', right: '\\]', display: true }
+];
+
+function renderMathInScope(targetEl) {
+  if (!targetEl || typeof renderMathInElement !== 'function') return;
+  renderMathInElement(targetEl, {
+    delimiters: KATEX_DELIMITERS,
+    throwOnError: false
+  });
+}
+
+function renderAllMath(targetEl = null) {
+  const scope = targetEl || document.getElementById('problems-container');
+  if (scope) renderMathInScope(scope);
 }
 
 function updateCountdown() {
@@ -108,10 +114,43 @@ function renderTopicSidebar() {
   container.innerHTML = allBtn + topicBtns;
 }
 
+const problemSearchCache = new WeakMap();
+
+function getProblemSearchText(p) {
+  if (!p || typeof p !== 'object') return '';
+  let cached = problemSearchCache.get(p);
+  if (cached !== undefined) return cached;
+  const plainProblem = String(p.problem || '').replace(/<[^>]+>/g, ' ');
+  cached = `${p.source || ''} ${p.title || ''} ${plainProblem} ${p.subtopic || ''}`.toLowerCase();
+  problemSearchCache.set(p, cached);
+  return cached;
+}
+
+let bankSearchTimer = null;
+function debouncedRenderProblems() {
+  clearTimeout(bankSearchTimer);
+  bankSearchTimer = setTimeout(() => {
+    renderProblems();
+  }, 180);
+}
+
 function selectTopic(topicId) {
-  if (window.activeWorkspaceMode === 'exam-sets' && typeof window.switchWorkspaceMode === 'function') {
+  const wasExamSets = window.activeWorkspaceMode === 'exam-sets';
+  const isReturningToSameTopic =
+    wasExamSets &&
+    topicId === currentTopic &&
+    !weaknessOnly &&
+    !window.__bankNeedsRender &&
+    Boolean(document.querySelector('#problems-container .problem-card, #problems-container .empty-state'));
+
+  if (wasExamSets && typeof window.switchWorkspaceMode === 'function') {
+    if (isReturningToSameTopic) {
+      window.switchWorkspaceMode('bank', false);
+      return;
+    }
     window.switchWorkspaceMode('bank', true);
   }
+
   currentTopic = topicId;
   weaknessOnly = false;
   const weakBtn = document.getElementById('btn-weakness');
@@ -147,6 +186,17 @@ function selectTopic(topicId) {
 
 function quickFilterWeakness() {
   const wasExamSets = window.activeWorkspaceMode === 'exam-sets';
+  const isReturningToWeakness =
+    wasExamSets &&
+    weaknessOnly &&
+    !window.__bankNeedsRender &&
+    Boolean(document.querySelector('#problems-container .problem-card, #problems-container .empty-state'));
+
+  if (isReturningToWeakness && typeof window.switchWorkspaceMode === 'function') {
+    window.switchWorkspaceMode('bank', false);
+    return;
+  }
+
   if (wasExamSets && typeof window.switchWorkspaceMode === 'function') {
     window.switchWorkspaceMode('bank', true);
     weaknessOnly = false;
@@ -187,6 +237,8 @@ function quickFilterByStatus(statusValue) {
   if (!selectEl) return;
   if (window.activeWorkspaceMode === 'exam-sets' && typeof window.switchWorkspaceMode === 'function') {
     selectEl.value = statusValue;
+    window.__bankNeedsRender = true;
+    document.body.classList.remove('mobile-menu-open');
     window.switchWorkspaceMode('bank', false);
     return;
   }
@@ -209,8 +261,7 @@ function getFilteredProblems() {
     if (typeFilter === 'custom' && !p.isCustom) return false;
 
     if (query) {
-      const haystack = `${p.source} ${p.title} ${p.problem} ${p.subtopic}`.toLowerCase();
-      if (!haystack.includes(query)) return false;
+      if (!getProblemSearchText(p).includes(query)) return false;
     }
     return true;
   });
@@ -268,9 +319,9 @@ function getProblemDiagramHTML(p) {
   const diagSVG = (override && override.diagramSVG) || p.diagramSVG || '';
 
   if (diagImg && diagImg.trim()) {
-    imgContent = `<img src="${diagImg}" alt="Hình minh họa chuẩn từ đề gốc">`;
+    imgContent = `<img src="${diagImg}" loading="lazy" decoding="async" alt="Hình minh họa chuẩn từ đề gốc">`;
   } else if (p.diagram && (p.diagram.startsWith('http') || p.diagram.startsWith('data:image'))) {
-    imgContent = `<img src="${p.diagram}" alt="Hình minh họa chuẩn từ đề gốc">`;
+    imgContent = `<img src="${p.diagram}" loading="lazy" decoding="async" alt="Hình minh họa chuẩn từ đề gốc">`;
   } else if (diagSVG && diagSVG.trim()) {
     svgContent = diagSVG;
   } else if (p.diagram && DIAGRAMS[p.diagram]) {
@@ -308,15 +359,282 @@ function getProblemDiagramHTML(p) {
   return '';
 }
 
-function renderProblems() {
-  const filtered = getFilteredProblems();
+const BANK_BATCH_SIZE = 20;
+let bankFilteredCache = [];
+let bankRenderedCount = 0;
+let bankLoadMoreObserver = null;
+let isAppendingBankBatch = false;
+
+function buildProblemStatusBadgeHTML(st) {
+  if (st === 'done') {
+    return `<span class="badge status-badge-done js-card-status-badge"><i class="fa-solid fa-check"></i>Thành thạo</span>`;
+  }
+  if (st === 'review') {
+    return `<span class="badge status-badge-review js-card-status-badge"><i class="fa-solid fa-rotate"></i>Xem lại</span>`;
+  }
+  return `<span class="badge status-badge-todo js-card-status-badge">Chưa làm</span>`;
+}
+
+function buildProblemDiagramBadgeHTML(p) {
+  if (hasProblemDiagram(p)) {
+    return `<span class="badge badge-diagram js-diagram-badge"><i class="fa-regular fa-image"></i>Có hình vẽ</span>`;
+  }
+  if (p.needsDiagram || detectIfProblemNeedsDiagram(p)) {
+    return `<span onclick="openDiagramEditModal('${p.id}')" class="badge badge-need-diagram js-diagram-badge" title="Bấm để dán ảnh chụp đề gốc bằng Snipping Tool"><i class="fa-solid fa-camera"></i>Cần dán hình</span>`;
+  }
+  return '';
+}
+
+function buildProblemCardDiagramAreaHTML(p) {
+  const diagramHTML = getProblemDiagramHTML(p);
+  const hasDiagram = hasProblemDiagram(p);
+  const diagramNoteHTML =
+    p.diagramNote && !hasDiagram
+      ? `
+        <div class="mt-3 p-3 rounded-lg bg-sky-500/15 border flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span class="text-sky-300"><i class="fa-solid fa-circle-info mr-1"></i><strong>Hình trong đề gốc:</strong> ${p.diagramNote}</span>
+          <button type="button" onclick="openDiagramEditModal('${p.id}')" class="btn-ghost btn-sm sky-outline">
+            <i class="fa-solid fa-camera"></i> Dán ảnh (Ctrl+V)
+          </button>
+        </div>
+      `
+      : '';
+  return `${diagramHTML}${diagramNoteHTML}`;
+}
+
+function buildProblemCardHTML(p) {
+  const st = problemStatus[p.id] || 'todo';
+  const statusBadge = buildProblemStatusBadgeHTML(st);
+  const hasNote = Boolean(problemNotes[p.id] && problemNotes[p.id].trim().length > 0);
+  const hasDiagram = hasProblemDiagram(p);
+  const diagramBadgeHTML = buildProblemDiagramBadgeHTML(p);
+  const diagramAreaHTML = buildProblemCardDiagramAreaHTML(p);
+
+  return `
+    <article class="problem-card" data-problem-id="${p.id}">
+      <div class="problem-card-top">
+        <div class="problem-badges">
+          <span class="badge badge-source">${p.source}</span>
+          <span class="badge-subtopic">${p.subtopic}</span>
+          ${p.isKey ? `<span class="badge badge-key"><i class="fa-solid fa-star"></i>Sát đề HCM</span>` : ''}
+          ${p.isCustom ? `<span class="badge badge-custom"><i class="fa-solid fa-wand-magic-sparkles"></i>Thẩm định (${p.matchScore || 85}đ)</span>` : ''}
+          ${p.isConvertedFromMCQ ? `<span class="badge badge-mcq"><i class="fa-solid fa-arrows-rotate"></i>Chuyển từ ${p.originalFormat || 'Trắc nghiệm'}</span>` : ''}
+          ${p.isTuLuan ? `<span class="badge badge-tuluan">Tự luận gốc</span>` : ''}
+          ${diagramBadgeHTML}
+        </div>
+        ${statusBadge}
+      </div>
+
+      <h3 onclick="openDetailModal('${p.id}')" class="problem-title">${p.title}</h3>
+
+      <div class="problem-statement-box math-content">
+        ${p.problem}
+        <div class="js-card-diagram-area">${diagramAreaHTML}</div>
+      </div>
+
+      <div>
+        <button type="button" onclick="toggleCardHint('${p.id}')" class="card-hint-toggle">
+          <span class="flex items-center gap-2">
+            <i id="card-hint-icon-${p.id}" class="fa-solid fa-eye text-indigo-400"></i>
+            <span id="card-hint-label-${p.id}">Hiện định hướng giải & Bẫy tự luận</span>
+          </span>
+          <span class="badge status-badge-todo">Ẩn để tự làm trước</span>
+        </button>
+        <div id="card-hint-box-${p.id}" data-hint-loaded="0" class="hidden card-hint-box math-content"></div>
+      </div>
+
+      <div class="problem-card-footer">
+        <div class="status-btn-group">
+          <button onclick="quickSetStatus('${p.id}', 'todo')" data-status="todo" class="status-pill-btn ${st === 'todo' ? 'active-todo' : ''}">
+            <i class="fa-regular fa-circle"></i> Chưa làm
+          </button>
+          <button onclick="quickSetStatus('${p.id}', 'review')" data-status="review" class="status-pill-btn ${st === 'review' ? 'active-review' : ''}">
+            <i class="fa-solid fa-triangle-exclamation"></i> Xem lại
+          </button>
+          <button onclick="quickSetStatus('${p.id}', 'done')" data-status="done" class="status-pill-btn ${st === 'done' ? 'active-done' : ''}">
+            <i class="fa-solid fa-check"></i> Thành thạo
+          </button>
+          ${hasNote ? `<span class="badge badge-custom js-note-badge"><i class="fa-solid fa-note-sticky"></i>Có ghi chú</span>` : ''}
+        </div>
+
+        <div class="problem-card-actions">
+          ${
+            p.sourceFile || p.sourceLocation || p.sourceExcerpt
+              ? `
+                <button onclick="openSourceInspectorModal(PROBLEMS.find(prob => prob.id === '${p.id}'))" class="btn-ghost btn-sm sky-outline" title="Xem đối chiếu đề gốc">
+                  <i class="fa-solid fa-file-pdf"></i> Nguồn gốc
+                </button>
+              `
+              : ''
+          }
+          <button onclick="openDiagramEditModal('${p.id}')" class="btn-ghost btn-sm js-diagram-action-btn" title="Dán ảnh đề gốc (Ctrl+V) hoặc sửa hình vẽ">
+            <i class="fa-solid fa-camera text-indigo-400"></i> ${hasDiagram ? 'Đổi ảnh' : 'Thêm ảnh'}
+          </button>
+          <button onclick="openDetailModal('${p.id}')" class="btn-ghost btn-sm accent-outline">
+            <i class="fa-solid fa-pen-to-square"></i> Làm bài chi tiết
+          </button>
+          ${
+            p.isCustom
+              ? `
+                <button onclick="deleteCustomProblem('${p.id}', event)" class="btn-danger" title="Xóa bài này">
+                  <i class="fa-solid fa-trash-can"></i>
+                </button>
+              `
+              : ''
+          }
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+function syncBankShowingCount() {
+  if (window.activeWorkspaceMode === 'exam-sets') return;
   const countEl = document.getElementById('showing-count');
-  if (countEl) countEl.textContent = `${filtered.length} câu`;
+  if (countEl) countEl.textContent = `${bankFilteredCache.length} câu`;
+}
+
+function ensureBankLoadMoreWrap() {
+  let wrap = document.getElementById('bank-load-more-wrap');
+  if (!wrap) {
+    const container = document.getElementById('problems-container');
+    if (container && container.parentElement) {
+      wrap = document.createElement('div');
+      wrap.id = 'bank-load-more-wrap';
+      wrap.className = 'bank-load-more-bar hidden';
+      container.insertAdjacentElement('afterend', wrap);
+    }
+  }
+  return wrap;
+}
+
+function disconnectBankLoadMoreObserver() {
+  if (bankLoadMoreObserver) {
+    bankLoadMoreObserver.disconnect();
+    bankLoadMoreObserver = null;
+  }
+}
+
+function updateBankLoadMoreUI() {
+  const wrap = ensureBankLoadMoreWrap();
+  if (!wrap) return;
+  const total = bankFilteredCache.length;
+  if (total === 0) {
+    wrap.classList.add('hidden');
+    wrap.innerHTML = '';
+    disconnectBankLoadMoreObserver();
+    return;
+  }
+
+  const remaining = Math.max(0, total - bankRenderedCount);
+  if (remaining === 0) {
+    disconnectBankLoadMoreObserver();
+    if (total <= BANK_BATCH_SIZE) {
+      wrap.classList.add('hidden');
+      wrap.innerHTML = '';
+      return;
+    }
+    wrap.classList.remove('hidden');
+    wrap.innerHTML = `
+      <div class="bank-load-more-info">
+        <i class="fa-solid fa-circle-check text-emerald-400"></i>
+        <span>Đã hiển thị toàn bộ <strong>${total}</strong> / <strong>${total}</strong> câu</span>
+      </div>
+    `;
+    return;
+  }
+
+  const nextChunk = Math.min(BANK_BATCH_SIZE, remaining);
+  wrap.classList.remove('hidden');
+  wrap.innerHTML = `
+    <div class="bank-load-more-info">
+      <i class="fa-solid fa-layer-group text-indigo-400"></i>
+      <span>Đang hiển thị <strong>${bankRenderedCount}</strong> / <strong>${total}</strong> câu</span>
+    </div>
+    <div class="bank-load-more-actions">
+      <button type="button" onclick="appendNextProblemBatch(${BANK_BATCH_SIZE})" class="btn-ghost btn-sm accent-outline">
+        <i class="fa-solid fa-plus"></i> Xem thêm ${nextChunk} bài
+      </button>
+      <button type="button" onclick="showAllRemainingProblems()" class="btn-ghost btn-sm">
+        <i class="fa-solid fa-angles-down"></i> Hiện tất cả (${remaining})
+      </button>
+    </div>
+  `;
+}
+
+function setupBankLoadMoreObserver() {
+  disconnectBankLoadMoreObserver();
+  const wrap = document.getElementById('bank-load-more-wrap');
+  if (!wrap || bankRenderedCount >= bankFilteredCache.length) return;
+  if (typeof IntersectionObserver !== 'function') return;
+
+  const scroller = document.getElementById('workspace-scroll');
+  bankLoadMoreObserver = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        appendNextProblemBatch(BANK_BATCH_SIZE);
+      }
+    },
+    {
+      root: scroller || null,
+      rootMargin: '400px 0px',
+      threshold: 0.01
+    }
+  );
+  bankLoadMoreObserver.observe(wrap);
+}
+
+function appendNextProblemBatch(count = BANK_BATCH_SIZE) {
+  if (isAppendingBankBatch) return;
+  const container = document.getElementById('problems-container');
+  if (!container) return;
+  const remaining = bankFilteredCache.length - bankRenderedCount;
+  if (remaining <= 0) {
+    updateBankLoadMoreUI();
+    return;
+  }
+
+  isAppendingBankBatch = true;
+  try {
+    const batchSize = Math.max(1, Math.min(count, remaining));
+    const nextSlice = bankFilteredCache.slice(bankRenderedCount, bankRenderedCount + batchSize);
+    const wrapper = document.createElement('div');
+    wrapper.innerHTML = nextSlice.map(buildProblemCardHTML).join('');
+    renderMathInScope(wrapper);
+
+    const frag = document.createDocumentFragment();
+    while (wrapper.firstElementChild) {
+      frag.appendChild(wrapper.firstElementChild);
+    }
+    container.appendChild(frag);
+
+    bankRenderedCount += nextSlice.length;
+    updateBankLoadMoreUI();
+    if (bankRenderedCount < bankFilteredCache.length) {
+      setupBankLoadMoreObserver();
+    }
+  } finally {
+    isAppendingBankBatch = false;
+  }
+}
+
+function showAllRemainingProblems() {
+  const remaining = bankFilteredCache.length - bankRenderedCount;
+  if (remaining > 0) {
+    appendNextProblemBatch(remaining);
+  }
+}
+
+function renderProblems() {
+  bankFilteredCache = getFilteredProblems();
+  bankRenderedCount = 0;
+  disconnectBankLoadMoreObserver();
+  syncBankShowingCount();
 
   const container = document.getElementById('problems-container');
   if (!container) return;
 
-  if (filtered.length === 0) {
+  if (bankFilteredCache.length === 0) {
     container.innerHTML = `
       <div class="empty-state">
         <i class="fa-solid fa-magnifying-glass text-slate-500" style="font-size:22px;"></i>
@@ -324,130 +642,113 @@ function renderProblems() {
         <button onclick="resetFilters()" class="btn-ghost btn-sm accent-outline">Xóa bộ lọc tìm kiếm</button>
       </div>
     `;
+    updateBankLoadMoreUI();
+    window.__bankNeedsRender = false;
     return;
   }
 
-  container.innerHTML = filtered
-    .map((p) => {
-      const st = problemStatus[p.id];
-      let statusBadge = '';
-      if (st === 'done') {
-        statusBadge = `<span class="badge status-badge-done"><i class="fa-solid fa-check"></i>Thành thạo</span>`;
-      } else if (st === 'review') {
-        statusBadge = `<span class="badge status-badge-review"><i class="fa-solid fa-rotate"></i>Xem lại</span>`;
-      } else {
-        statusBadge = `<span class="badge status-badge-todo">Chưa làm</span>`;
-      }
+  const firstSlice = bankFilteredCache.slice(0, BANK_BATCH_SIZE);
+  container.innerHTML = firstSlice.map(buildProblemCardHTML).join('');
+  bankRenderedCount = firstSlice.length;
 
-      const hasNote = problemNotes[p.id] && problemNotes[p.id].trim().length > 0;
-      const diagramHTML = getProblemDiagramHTML(p);
-      const hasDiagram = hasProblemDiagram(p);
-
-      return `
-        <article class="problem-card">
-          <div class="problem-card-top">
-            <div class="problem-badges">
-              <span class="badge badge-source">${p.source}</span>
-              <span class="badge-subtopic">${p.subtopic}</span>
-              ${p.isKey ? `<span class="badge badge-key"><i class="fa-solid fa-star"></i>Sát đề HCM</span>` : ''}
-              ${p.isCustom ? `<span class="badge badge-custom"><i class="fa-solid fa-wand-magic-sparkles"></i>Thẩm định (${p.matchScore || 85}đ)</span>` : ''}
-              ${p.isConvertedFromMCQ ? `<span class="badge badge-mcq"><i class="fa-solid fa-arrows-rotate"></i>Chuyển từ ${p.originalFormat || 'Trắc nghiệm'}</span>` : ''}
-              ${p.isTuLuan ? `<span class="badge badge-tuluan">Tự luận gốc</span>` : ''}
-              ${
-                hasDiagram
-                  ? `<span class="badge badge-diagram"><i class="fa-regular fa-image"></i>Có hình vẽ</span>`
-                  : p.needsDiagram || detectIfProblemNeedsDiagram(p)
-                    ? `<span onclick="openDiagramEditModal('${p.id}')" class="badge badge-need-diagram" title="Bấm để dán ảnh chụp đề gốc bằng Snipping Tool"><i class="fa-solid fa-camera"></i>Cần dán hình</span>`
-                    : ''
-              }
-            </div>
-            ${statusBadge}
-          </div>
-
-          <h3 onclick="openDetailModal('${p.id}')" class="problem-title">${p.title}</h3>
-
-          <div class="problem-statement-box math-content">
-            ${p.problem}
-            ${diagramHTML}
-            ${
-              p.diagramNote && !hasDiagram
-                ? `
-                  <div class="mt-3 p-3 rounded-lg bg-sky-500/15 border flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span class="text-sky-300"><i class="fa-solid fa-circle-info mr-1"></i><strong>Hình trong đề gốc:</strong> ${p.diagramNote}</span>
-                    <button type="button" onclick="openDiagramEditModal('${p.id}')" class="btn-ghost btn-sm sky-outline">
-                      <i class="fa-solid fa-camera"></i> Dán ảnh (Ctrl+V)
-                    </button>
-                  </div>
-                `
-                : ''
-            }
-          </div>
-
-          <div>
-            <button type="button" onclick="toggleCardHint('${p.id}')" class="card-hint-toggle">
-              <span class="flex items-center gap-2">
-                <i id="card-hint-icon-${p.id}" class="fa-solid fa-eye text-indigo-400"></i>
-                <span id="card-hint-label-${p.id}">Hiện định hướng giải & Bẫy tự luận</span>
-              </span>
-              <span class="badge status-badge-todo">Ẩn để tự làm trước</span>
-            </button>
-            <div id="card-hint-box-${p.id}" class="hidden card-hint-box math-content">
-              <strong class="hint-label"><i class="fa-solid fa-lightbulb mr-1"></i>Định hướng giải & Bẫy tự luận:</strong>
-              <div>${p.hint}</div>
-            </div>
-          </div>
-
-          <div class="problem-card-footer">
-            <div class="status-btn-group">
-              <button onclick="quickSetStatus('${p.id}', 'todo')" class="status-pill-btn ${st === 'todo' ? 'active-todo' : ''}">
-                <i class="fa-regular fa-circle"></i> Chưa làm
-              </button>
-              <button onclick="quickSetStatus('${p.id}', 'review')" class="status-pill-btn ${st === 'review' ? 'active-review' : ''}">
-                <i class="fa-solid fa-triangle-exclamation"></i> Xem lại
-              </button>
-              <button onclick="quickSetStatus('${p.id}', 'done')" class="status-pill-btn ${st === 'done' ? 'active-done' : ''}">
-                <i class="fa-solid fa-check"></i> Thành thạo
-              </button>
-              ${hasNote ? `<span class="badge badge-custom"><i class="fa-solid fa-note-sticky"></i>Có ghi chú</span>` : ''}
-            </div>
-
-            <div class="problem-card-actions">
-              ${
-                p.sourceFile || p.sourceLocation || p.sourceExcerpt
-                  ? `
-                    <button onclick="openSourceInspectorModal(PROBLEMS.find(prob => prob.id === '${p.id}'))" class="btn-ghost btn-sm sky-outline" title="Xem đối chiếu đề gốc">
-                      <i class="fa-solid fa-file-pdf"></i> Nguồn gốc
-                    </button>
-                  `
-                  : ''
-              }
-              <button onclick="openDiagramEditModal('${p.id}')" class="btn-ghost btn-sm" title="Dán ảnh đề gốc (Ctrl+V) hoặc sửa hình vẽ">
-                <i class="fa-solid fa-camera text-indigo-400"></i> ${hasDiagram ? 'Đổi ảnh' : 'Thêm ảnh'}
-              </button>
-              <button onclick="openDetailModal('${p.id}')" class="btn-ghost btn-sm accent-outline">
-                <i class="fa-solid fa-pen-to-square"></i> Làm bài chi tiết
-              </button>
-              ${
-                p.isCustom
-                  ? `
-                    <button onclick="deleteCustomProblem('${p.id}', event)" class="btn-danger" title="Xóa bài này">
-                      <i class="fa-solid fa-trash-can"></i>
-                    </button>
-                  `
-                  : ''
-              }
-            </div>
-          </div>
-        </article>
-      `;
-    })
-    .join('');
-
-  renderAllMath();
+  renderMathInScope(container);
+  updateBankLoadMoreUI();
+  setupBankLoadMoreObserver();
   window.__bankNeedsRender = false;
 }
 
+function patchSingleProblemCard(probId, opts = {}) {
+  const { refreshDiagram = false } = opts;
+  if (!probId) return;
+
+  const container = document.getElementById('problems-container');
+  const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(probId) : probId;
+  const card = container ? container.querySelector(`.problem-card[data-problem-id="${safeId}"]`) : null;
+  const p = PROBLEMS.find((x) => x.id === probId);
+  if (!card || !p) {
+    if (window.activeWorkspaceMode === 'exam-sets') {
+      window.__bankNeedsRender = true;
+    }
+    return;
+  }
+
+  const statusFilter = document.getElementById('status-filter')?.value || 'all';
+  const st = problemStatus[probId] || 'todo';
+  if (statusFilter !== 'all' && st !== statusFilter) {
+    card.remove();
+    const prevIdx = bankFilteredCache.findIndex((x) => x.id === probId);
+    if (prevIdx !== -1) {
+      bankFilteredCache.splice(prevIdx, 1);
+      if (prevIdx < bankRenderedCount && bankRenderedCount > 0) {
+        bankRenderedCount--;
+      }
+    }
+    syncBankShowingCount();
+    updateBankLoadMoreUI();
+    if (bankFilteredCache.length === 0) {
+      renderProblems();
+    } else if (bankRenderedCount < bankFilteredCache.length) {
+      setupBankLoadMoreObserver();
+    }
+    return;
+  }
+
+  const statusBadgeEl = card.querySelector('.js-card-status-badge');
+  if (statusBadgeEl) {
+    statusBadgeEl.outerHTML = buildProblemStatusBadgeHTML(st);
+  }
+
+  card.querySelectorAll('.status-btn-group .status-pill-btn').forEach((btn) => {
+    const btnSt = btn.dataset.status;
+    btn.classList.toggle('active-todo', btnSt === 'todo' && st === 'todo');
+    btn.classList.toggle('active-review', btnSt === 'review' && st === 'review');
+    btn.classList.toggle('active-done', btnSt === 'done' && st === 'done');
+  });
+
+  const hasNote = Boolean(problemNotes[probId] && problemNotes[probId].trim().length > 0);
+  const statusGroup = card.querySelector('.status-btn-group');
+  if (statusGroup) {
+    const existingNoteBadge = statusGroup.querySelector('.js-note-badge');
+    if (hasNote && !existingNoteBadge) {
+      const badge = document.createElement('span');
+      badge.className = 'badge badge-custom js-note-badge';
+      badge.innerHTML = '<i class="fa-solid fa-note-sticky"></i>Có ghi chú';
+      statusGroup.appendChild(badge);
+    } else if (!hasNote && existingNoteBadge) {
+      existingNoteBadge.remove();
+    }
+  }
+
+  if (refreshDiagram) {
+    const hasDiagram = hasProblemDiagram(p);
+    const badgesEl = card.querySelector('.problem-badges');
+    if (badgesEl) {
+      const existingDiagBadge = badgesEl.querySelector('.js-diagram-badge');
+      const nextDiagBadgeHTML = buildProblemDiagramBadgeHTML(p);
+      if (existingDiagBadge && nextDiagBadgeHTML) {
+        existingDiagBadge.outerHTML = nextDiagBadgeHTML;
+      } else if (existingDiagBadge && !nextDiagBadgeHTML) {
+        existingDiagBadge.remove();
+      } else if (!existingDiagBadge && nextDiagBadgeHTML) {
+        badgesEl.insertAdjacentHTML('beforeend', nextDiagBadgeHTML);
+      }
+    }
+
+    const diagArea = card.querySelector('.js-card-diagram-area');
+    if (diagArea) {
+      diagArea.innerHTML = buildProblemCardDiagramAreaHTML(p);
+      if (diagArea.innerHTML.trim()) renderMathInScope(diagArea);
+    }
+
+    const diagActionBtn = card.querySelector('.js-diagram-action-btn');
+    if (diagActionBtn) {
+      diagActionBtn.innerHTML = `<i class="fa-solid fa-camera text-indigo-400"></i> ${hasDiagram ? 'Đổi ảnh' : 'Thêm ảnh'}`;
+    }
+  }
+}
+
 function resetFilters() {
+  clearTimeout(bankSearchTimer);
   const s = document.getElementById('search-input');
   const sf = document.getElementById('status-filter');
   const tf = document.getElementById('type-filter');
@@ -461,7 +762,7 @@ function quickSetStatus(id, status) {
   problemStatus[id] = status;
   updateProgressUI();
   renderTopicSidebar();
-  renderProblems();
+  patchSingleProblemCard(id);
   window.triggerCloudSave('progress');
 }
 
@@ -520,7 +821,11 @@ function openDetailModal(id) {
   }
 
   hintVisible = false;
-  document.getElementById('modal-hint-wrapper').classList.add('hidden');
+  const hintWrapper = document.getElementById('modal-hint-wrapper');
+  if (hintWrapper) {
+    hintWrapper.classList.add('hidden');
+    hintWrapper.dataset.hintMathDone = '0';
+  }
   document.getElementById('hint-eye-icon').className = 'fa-solid fa-eye';
   document.getElementById('hint-btn-label').textContent =
     'Hiện định hướng tư duy & Lưu ý trình bày Tự luận TP.HCM';
@@ -538,7 +843,8 @@ function openDetailModal(id) {
 
   updateModalStatusButtons();
   document.getElementById('detail-modal').classList.remove('hidden');
-  renderAllMath();
+  renderMathInScope(document.getElementById('modal-title'));
+  renderMathInScope(document.getElementById('modal-problem-text'));
 }
 
 function toggleModalHint() {
@@ -551,7 +857,10 @@ function toggleModalHint() {
     wrapper.classList.remove('hidden');
     icon.className = 'fa-solid fa-eye-slash';
     label.textContent = 'Ẩn định hướng tư duy';
-    renderAllMath();
+    if (wrapper.dataset.hintMathDone !== '1' && typeof renderMathInElement === 'function') {
+      renderMathInScope(wrapper);
+      wrapper.dataset.hintMathDone = '1';
+    }
   } else {
     wrapper.classList.add('hidden');
     icon.className = 'fa-solid fa-eye';
@@ -570,7 +879,7 @@ function setModalStatus(status) {
   updateModalStatusButtons();
   updateProgressUI();
   renderTopicSidebar();
-  renderProblems();
+  patchSingleProblemCard(activeModalProblemId);
   window.triggerCloudSave('progress');
 }
 
@@ -589,16 +898,25 @@ function updateModalStatusButtons() {
 let noteSaveTimeout = null;
 function saveCurrentNote() {
   if (!activeModalProblemId) return;
-  problemNotes[activeModalProblemId] = document.getElementById('modal-user-note').value;
+  const hadNote = Boolean(problemNotes[activeModalProblemId] && problemNotes[activeModalProblemId].trim().length > 0);
+  const nextVal = document.getElementById('modal-user-note').value;
+  problemNotes[activeModalProblemId] = nextVal;
+  const hasNote = Boolean(nextVal && nextVal.trim().length > 0);
+
   const badge = document.getElementById('note-saved-badge');
-  badge.textContent = 'Đang lưu tự động...';
-  badge.classList.remove('hidden');
-  renderProblems();
+  if (badge) {
+    badge.textContent = 'Đang lưu tự động...';
+    badge.classList.remove('hidden');
+  }
+
+  if (hadNote !== hasNote) {
+    patchSingleProblemCard(activeModalProblemId);
+  }
 
   if (noteSaveTimeout) clearTimeout(noteSaveTimeout);
   noteSaveTimeout = setTimeout(() => {
     window.triggerCloudSave('progress');
-    badge.textContent = 'Đã lưu';
+    if (badge) badge.textContent = 'Đã lưu';
   }, 500);
 }
 
@@ -630,8 +948,13 @@ function copyPromptForAI() {
 
 function openRoadmapModal() {
   document.body.classList.remove('mobile-menu-open');
-  document.getElementById('roadmap-modal').classList.remove('hidden');
-  renderAllMath();
+  const roadmapModal = document.getElementById('roadmap-modal');
+  if (!roadmapModal) return;
+  roadmapModal.classList.remove('hidden');
+  if (roadmapModal.dataset.mathRendered !== '1' && typeof renderMathInElement === 'function') {
+    renderMathInScope(roadmapModal);
+    roadmapModal.dataset.mathRendered = '1';
+  }
 }
 
 function closeRoadmapModal() {
@@ -677,6 +1000,13 @@ function initApp() {
 }
 
 window.PROBLEMS = PROBLEMS;
+window.renderMathInScope = renderMathInScope;
+window.renderAllMath = renderAllMath;
+window.debouncedRenderProblems = debouncedRenderProblems;
+window.appendNextProblemBatch = appendNextProblemBatch;
+window.showAllRemainingProblems = showAllRemainingProblems;
+window.patchSingleProblemCard = patchSingleProblemCard;
+window.syncBankShowingCount = syncBankShowingCount;
 window.updateProgressUI = updateProgressUI;
 window.renderTopicSidebar = renderTopicSidebar;
 window.renderProblems = renderProblems;

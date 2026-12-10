@@ -468,7 +468,11 @@ function saveDiagramModalChanges() {
 
             if (typeof window.triggerCloudSave === 'function') window.triggerCloudSave(dirtyDiagramScope); else markProgressDirty();
 
-            renderProblems();
+            if (typeof window.patchSingleProblemCard === 'function') {
+                window.patchSingleProblemCard(id, { refreshDiagram: true });
+            } else if (typeof renderProblems === 'function') {
+                renderProblems();
+            }
 
             if (activeModalProblemId === id) {
                 const diagContainer = document.getElementById('modal-diagram-container');
@@ -524,7 +528,7 @@ function toggleCandPreviewHint(idx) {
     }
 }
 
-// Toggle card hint on main page problem card
+// Toggle card hint on main page problem card (Lazy Hint KaTeX)
 function toggleCardHint(probId) {
     const box = document.getElementById(`card-hint-box-${probId}`);
     const icon = document.getElementById(`card-hint-icon-${probId}`);
@@ -532,10 +536,22 @@ function toggleCardHint(probId) {
     if (!box) return;
     const isHidden = box.classList.contains('hidden');
     if (isHidden) {
+        if (box.dataset.hintLoaded !== '1') {
+            const p = typeof PROBLEMS !== 'undefined' ? PROBLEMS.find((x) => x.id === probId) : null;
+            box.innerHTML = `
+                <strong class="hint-label"><i class="fa-solid fa-lightbulb mr-1"></i>Định hướng giải & Bẫy tự luận:</strong>
+                <div>${p ? p.hint : ''}</div>
+            `;
+            box.dataset.hintLoaded = '1';
+            if (typeof window.renderMathInScope === 'function') {
+                window.renderMathInScope(box);
+            } else if (typeof renderAllMath === 'function') {
+                renderAllMath(box);
+            }
+        }
         box.classList.remove('hidden');
         if (icon) icon.className = 'fa-solid fa-eye-slash text-rose-400';
         if (label) label.textContent = 'Ẩn định hướng giải & Bẫy tự luận';
-        renderAllMath();
     } else {
         box.classList.add('hidden');
         if (icon) icon.className = 'fa-solid fa-eye text-indigo-400';

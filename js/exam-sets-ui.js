@@ -73,8 +73,10 @@ function restoreBankHeaderFromState() {
   const headerTitle = document.getElementById('workspace-heading');
   const bannerTitle = document.getElementById('banner-title');
   const bannerDesc = document.getElementById('banner-desc');
+  const weakBtn = document.getElementById('btn-weakness');
 
   if (typeof weaknessOnly !== 'undefined' && weaknessOnly) {
+    if (weakBtn) weakBtn.classList.add('active-weakness');
     if (headerTitle) headerTitle.textContent = 'Chế độ Ưu tiên Bứt tốc';
     if (bannerTitle) bannerTitle.textContent = 'Ưu tiên: Xác Suất + Hình Không Gian Thuần Túy + Oxyz';
     if (bannerDesc) {
@@ -84,6 +86,7 @@ function restoreBankHeaderFromState() {
     return;
   }
 
+  if (weakBtn) weakBtn.classList.remove('active-weakness');
   const topicId = typeof currentTopic !== 'undefined' ? currentTopic : 'all';
   if (topicId === 'all') {
     const total = typeof PROBLEMS !== 'undefined' ? PROBLEMS.length : 0;
@@ -105,15 +108,20 @@ function restoreBankHeaderFromState() {
 
 function switchWorkspaceMode(mode, skipBankRender = false) {
   const target = mode === 'exam-sets' ? 'exam-sets' : 'bank';
+  const prevMode = window.activeWorkspaceMode === 'exam-sets' ? 'exam-sets' : 'bank';
   window.activeWorkspaceMode = target;
 
   const bankView = document.getElementById('bank-workspace-view');
   const setsView = document.getElementById('exam-sets-workspace-view');
   const examSetsNavBtn = document.getElementById('nav-btn-exam-sets');
+  const scroller = document.getElementById('workspace-scroll');
 
   document.body.classList.remove('mobile-menu-open');
 
   if (target === 'exam-sets') {
+    if (prevMode !== 'exam-sets' && scroller) {
+      window.__bankScrollTop = scroller.scrollTop;
+    }
     if (bankView) bankView.classList.add('hidden');
     if (setsView) setsView.classList.remove('hidden');
 
@@ -125,7 +133,6 @@ function switchWorkspaceMode(mode, skipBankRender = false) {
     renderExamSetsWorkspace();
     refreshExamSetsBlobAvailability(true);
 
-    const scroller = document.getElementById('workspace-scroll');
     if (scroller) scroller.scrollTo({ top: 0, behavior: 'smooth' });
   } else {
     if (setsView) setsView.classList.add('hidden');
@@ -135,9 +142,17 @@ function switchWorkspaceMode(mode, skipBankRender = false) {
     if (!skipBankRender) {
       restoreBankHeaderFromState();
       if (typeof window.renderTopicSidebar === 'function') window.renderTopicSidebar();
-      if (typeof window.renderProblems === 'function') window.renderProblems();
-      const scroller = document.getElementById('workspace-scroll');
-      if (scroller) scroller.scrollTo({ top: 0, behavior: 'smooth' });
+      const hasBankDom = Boolean(
+        document.querySelector('#problems-container .problem-card, #problems-container .empty-state')
+      );
+      if (window.__bankNeedsRender === true || !hasBankDom) {
+        if (typeof window.renderProblems === 'function') window.renderProblems();
+      } else {
+        if (typeof window.syncBankShowingCount === 'function') window.syncBankShowingCount();
+        if (scroller && typeof window.__bankScrollTop === 'number') {
+          scroller.scrollTop = window.__bankScrollTop;
+        }
+      }
     }
   }
 }
