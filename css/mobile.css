@@ -116,8 +116,7 @@
     position: fixed;
     inset: 0;
     z-index: 310;
-    background: rgba(5, 6, 10, 0.65);
-    backdrop-filter: blur(3px);
+    background: rgba(5, 6, 10, 0.72);
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.22s ease;
@@ -139,8 +138,7 @@
     height: 36px;
     border-radius: 10px;
     border: 1px solid var(--border-light);
-    background: rgba(22, 23, 29, 0.92);
-    backdrop-filter: blur(10px);
+    background: rgba(22, 23, 29, 0.96);
     color: var(--text-main);
     font-size: 17px;
     cursor: pointer;
@@ -211,6 +209,11 @@
   .problem-card-actions {
     justify-content: flex-end;
     flex-wrap: wrap;
+  }
+
+  .modal-backdrop {
+    backdrop-filter: none;
+    background: rgba(8, 9, 13, 0.88);
   }
 
   .modal-card {

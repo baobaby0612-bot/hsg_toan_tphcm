@@ -459,20 +459,6 @@ const DIAGRAMS = {
             <text x="104" y="115" fill="#fbbf24" font-size="15" font-weight="bold">O</text>
         </svg>
     `,
-    bn27_beboi: `
-        <svg viewBox="0 0 380 165" class="w-full max-w-md">
-            <polygon points="25,35 155,35 255,35 355,35 355,85 255,85 155,125 25,125" fill="rgba(56, 189, 248, 0.16)" stroke="#38bdf8" stroke-width="2"/>
-            <line x1="155" y1="35" x2="155" y2="125" stroke="#94a3b8" stroke-dasharray="4,4"/>
-            <line x1="255" y1="35" x2="255" y2="85" stroke="#94a3b8" stroke-dasharray="4,4"/>
-            <text x="55" y="26" fill="#f8fafc" font-size="11" font-weight="bold">Khu vực I (10m)</text>
-            <text x="162" y="26" fill="#fbbf24" font-size="11" font-weight="bold">Trung gian (8m)</text>
-            <text x="268" y="26" fill="#f8fafc" font-size="11" font-weight="bold">Khu vực II (8m)</text>
-            <text x="4" y="85" fill="#cbd5e1" font-size="11">2m</text>
-            <text x="132" y="85" fill="#cbd5e1" font-size="11">2m</text>
-            <text x="260" y="68" fill="#cbd5e1" font-size="11">1,2m</text>
-            <text x="80" y="142" fill="#cbd5e1" font-size="11">10 m (rộng 8 m)</text>
-        </svg>
-    `,
     th27_captreo: `
         <svg viewBox="0 0 340 210" class="w-full max-w-sm">
             <line x1="20" y1="125" x2="320" y2="125" stroke="#94a3b8" stroke-width="1.5"/>
@@ -527,20 +513,6 @@ const DIAGRAMS = {
             <text x="145" y="106" fill="#fbbf24" font-size="11" font-weight="bold">I</text>
             <text x="145" y="84" fill="#38bdf8" font-size="11" font-weight="bold">K</text>
             <text x="240" y="122" fill="#cbd5e1" font-size="11" font-weight="bold">T</text>
-        </svg>
-    `,
-    vdc_donghocat: `
-        <svg viewBox="0 0 220 260" class="w-full max-w-[200px]">
-            <ellipse cx="110" cy="25" rx="65" ry="14" fill="none" stroke="#cbd5e1" stroke-width="1.8"/>
-            <ellipse cx="110" cy="235" rx="65" ry="14" fill="none" stroke="#cbd5e1" stroke-width="1.8"/>
-            <line x1="45" y1="25" x2="45" y2="235" stroke="#cbd5e1" stroke-width="1.8"/>
-            <line x1="175" y1="25" x2="175" y2="235" stroke="#cbd5e1" stroke-width="1.8"/>
-            <path d="M 45 25 Q 110 235 175 25" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="4,3"/>
-            <path d="M 45 235 Q 110 25 175 235" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="4,3"/>
-            <ellipse cx="110" cy="95" rx="36" ry="8" fill="rgba(251, 191, 36, 0.25)" stroke="#fbbf24" stroke-width="1.8"/>
-            <line x1="110" y1="130" x2="110" y2="60" stroke="#f43f5e" stroke-width="1.5" stroke-dasharray="3,3"/>
-            <text x="116" y="85" fill="#f43f5e" font-size="12" font-weight="bold">h</text>
-            <text x="48" y="102" fill="#fbbf24" font-size="11" font-weight="bold">8π</text>
         </svg>
     `,
     vdc_bentre: `

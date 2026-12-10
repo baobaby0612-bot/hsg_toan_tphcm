@@ -1,9 +1,6 @@
 /* HSG Toán 12 TP.HCM — Trình nhập đề (Gemini / JSON / PDF / Word) & kiểm tra trùng lặp */
 // ================= HSG TP.HCM SMART CURATOR & FILTER ENGINE =================
 let customProblems = [];
-let evaluatedCandidates = [];
-let curatorMinScore = 75;
-let geminiApiKey = localStorage.getItem('hsg_gemini_api_key') || '';
 
 function showToast(message, type = 'success') {
     const container = document.getElementById('toast-container');
@@ -15,7 +12,7 @@ function showToast(message, type = 'success') {
     toast.className = `toast-item ${type}`;
     toast.style.opacity = '0';
     toast.style.transform = 'translateY(8px)';
-    toast.style.transition = 'all 0.22s ease';
+    toast.style.transition = 'opacity 0.22s ease, transform 0.22s ease';
     toast.innerHTML = `<i class="fa-solid ${iconClass}"></i><span>${message}</span>`;
     container.appendChild(toast);
 
@@ -60,15 +57,6 @@ function normalizeMathText(text) {
         .replace(/[,;:\.()\[\]\-\/]/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
-}
-
-function getBigrams(text) {
-    const words = normalizeMathText(text).split(' ').filter(w => w.length > 1);
-    const bigrams = new Set();
-    for (let i = 0; i < words.length - 1; i++) {
-        bigrams.add(`${words[i]}_${words[i+1]}`);
-    }
-    return bigrams;
 }
 
 function computeSimilarity(textA, textB) {
@@ -293,9 +281,9 @@ function clearPasteInput() {
     const container = document.getElementById('paste-preview-container');
     if (container) {
         container.innerHTML = `
-            <div class="text-center py-8 text-slate-400 space-y-2 border border-dashed border-slate-800 rounded-xl">
-                <i class="fa-solid fa-paste text-2xl text-slate-600"></i>
-                <p class="text-xs">Chưa có bài toán nào được nạp. Hãy dán JSON từ Gemini hoặc bấm <strong>"Dán mẫu thử nghiệm"</strong> để xem trước công thức KaTeX và hình vẽ SVG!</p>
+            <div class="cur-empty-box">
+                <i class="fa-solid fa-paste"></i>
+                <p>Chưa có bài toán nào được nạp. Hãy dán JSON từ Gemini hoặc bấm <strong>"Dán mẫu thử nghiệm"</strong> để xem trước công thức KaTeX và hình vẽ SVG!</p>
             </div>
         `;
     }
@@ -329,20 +317,20 @@ async function pasteFromClipboard() {
 }
 
 function loadCuratorSamplePaste() {
-    const sample = `[
-  {
-    "topic": "cd5",
-    "subtopic": "5.1. Góc nhị diện & Khoảng cách 2 đường chéo nhau",
-    "source": "Đề thi HSG Hà Nội 2025 - Câu III",
-    "title": "Góc nhị diện và khoảng cách giữa hai đường chéo nhau trong hình chóp tứ giác",
-    "isKey": true,
-    "isTuLuan": true,
-    "problem": "<p>Cho hình chóp $S.ABCD$ có đáy $ABCD$ là hình vuông cạnh $a$, $SA \\perp (ABCD)$ và $SA = a\\sqrt{3}$. Gọi $O$ là tâm của hình vuông đáy $ABCD$.</p><p class=\"pl-4\">a) Tính theo $a$ khoảng cách giữa hai đường thẳng chéo nhau $BD$ và $SC$.</p><p class=\"pl-4\">b) Tính số đo góc nhị diện $[B, SA, C]$.</p>",
-    "hint": "a) Nhận xét $BD \\perp AC$ và $BD \\perp SA \\Rightarrow BD \\perp (SAC)$. Dựng $OH \\perp SC$ tại $H$, suy ra $OH$ là đoạn vuông góc chung của $BD$ và $SC$. Trong tam giác vuông $SAC$ có $AC = a\\sqrt{2}, SA = a\\sqrt{3} \\Rightarrow SC = a\\sqrt{5}$. Ta có $OH = OC \\cdot \\sin\\widehat{SCA} = \\frac{a\\sqrt{2}}{2} \\cdot \\frac{a\\sqrt{3}}{a\\sqrt{5}} = \\frac{a\\sqrt{30}}{10}$.<br>b) Vì $SA \\perp (ABCD)$ nên $AB \\perp SA$ và $AC \\perp SA$. Do đó góc phẳng nhị diện của $[B, SA, C]$ chính là góc $\\widehat{BAC}$. Vì đáy là hình vuông nên $\\widehat{BAC} = 45^\\circ$.",
-    "diagramSVG": "<svg viewBox=\"0 0 340 230\" class=\"w-full max-w-xs\"><polygon points=\"40,160 140,190 280,160 180,130\" fill=\"none\" stroke=\"#cbd5e1\" stroke-width=\"1.5\"/><line x1=\"40\" y1=\"160\" x2=\"40\" y2=\"40\" stroke=\"#cbd5e1\" stroke-width=\"2\"/><line x1=\"40\" y1=\"40\" x2=\"140\" y2=\"190\" stroke=\"#cbd5e1\" stroke-width=\"1.5\"/><line x1=\"40\" y1=\"40\" x2=\"280\" y2=\"160\" stroke=\"#cbd5e1\" stroke-width=\"1.5\"/><line x1=\"40\" y1=\"40\" x2=\"180\" y2=\"130\" stroke=\"#94a3b8\" stroke-width=\"1.5\" stroke-dasharray=\"4,4\"/><line x1=\"40\" y1=\"160\" x2=\"280\" y2=\"160\" stroke=\"#94a3b8\" stroke-width=\"1.2\" stroke-dasharray=\"4,4\"/><line x1=\"140\" y1=\"190\" x2=\"180\" y2=\"130\" stroke=\"#94a3b8\" stroke-width=\"1.2\" stroke-dasharray=\"4,4\"/><circle cx=\"40\" cy=\"40\" r=\"3\" fill=\"#f8fafc\"/><circle cx=\"40\" cy=\"160\" r=\"3\" fill=\"#cbd5e1\"/><circle cx=\"140\" cy=\"190\" r=\"3\" fill=\"#cbd5e1\"/><circle cx=\"280\" cy=\"160\" r=\"3\" fill=\"#cbd5e1\"/><circle cx=\"180\" cy=\"130\" r=\"3\" fill=\"#94a3b8\"/><circle cx=\"160\" cy=\"160\" r=\"2.5\" fill=\"#f59e0b\"/><text x=\"30\" y=\"35\" fill=\"#f8fafc\" font-size=\"13\" font-weight=\"bold\">S</text><text x=\"25\" y=\"165\" fill=\"#cbd5e1\" font-size=\"12\">A</text><text x=\"135\" y=\"205\" fill=\"#cbd5e1\" font-size=\"12\">B</text><text x=\"290\" y=\"165\" fill=\"#cbd5e1\" font-size=\"12\">C</text><text x=\"185\" y=\"125\" fill=\"#cbd5e1\" font-size=\"12\">D</text><text x=\"165\" y=\"175\" fill=\"#f59e0b\" font-size=\"11\">O</text></svg>"
-  }
-]`;
-    document.getElementById('curator-paste-input').value = sample;
+    const sampleData = [
+        {
+            topic: "cd5",
+            subtopic: "5.1. Góc nhị diện & Khoảng cách 2 đường chéo nhau",
+            source: "Đề thi HSG Hà Nội 2025 - Câu III",
+            title: "Góc nhị diện và khoảng cách giữa hai đường chéo nhau trong hình chóp tứ giác",
+            isKey: true,
+            isTuLuan: true,
+            problem: '<p>Cho hình chóp $S.ABCD$ có đáy $ABCD$ là hình vuông cạnh $a$, $SA \\perp (ABCD)$ và $SA = a\\sqrt{3}$. Gọi $O$ là tâm của hình vuông đáy $ABCD$.</p><p class="pl-4">a) Tính theo $a$ khoảng cách giữa hai đường thẳng chéo nhau $BD$ và $SC$.</p><p class="pl-4">b) Tính số đo góc nhị diện $[B, SA, C]$.</p>',
+            hint: 'a) Nhận xét $BD \\perp AC$ và $BD \\perp SA \\Rightarrow BD \\perp (SAC)$. Dựng $OH \\perp SC$ tại $H$, suy ra $OH$ là đoạn vuông góc chung của $BD$ và $SC$. Trong tam giác vuông $SAC$ có $AC = a\\sqrt{2}, SA = a\\sqrt{3} \\Rightarrow SC = a\\sqrt{5}$. Ta có $OH = OC \\cdot \\sin\\widehat{SCA} = \\frac{a\\sqrt{2}}{2} \\cdot \\frac{a\\sqrt{3}}{a\\sqrt{5}} = \\frac{a\\sqrt{30}}{10}$.<br>b) Vì $SA \\perp (ABCD)$ nên $AB \\perp SA$ và $AC \\perp SA$. Do đó góc phẳng nhị diện của $[B, SA, C]$ chính là góc $\\widehat{BAC}$. Vì đáy là hình vuông nên $\\widehat{BAC} = 45^\\circ$.',
+            diagramSVG: '<svg viewBox="0 0 340 230" class="w-full max-w-xs"><polygon points="40,160 140,190 280,160 180,130" fill="none" stroke="#cbd5e1" stroke-width="1.5"/><line x1="40" y1="160" x2="40" y2="40" stroke="#cbd5e1" stroke-width="2"/><line x1="40" y1="40" x2="140" y2="190" stroke="#cbd5e1" stroke-width="1.5"/><line x1="40" y1="40" x2="280" y2="160" stroke="#cbd5e1" stroke-width="1.5"/><line x1="40" y1="40" x2="180" y2="130" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4,4"/><line x1="40" y1="160" x2="280" y2="160" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4,4"/><line x1="140" y1="190" x2="180" y2="130" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4,4"/><circle cx="40" cy="40" r="3" fill="#f8fafc"/><circle cx="40" cy="160" r="3" fill="#cbd5e1"/><circle cx="140" cy="190" r="3" fill="#cbd5e1"/><circle cx="280" cy="160" r="3" fill="#cbd5e1"/><circle cx="180" cy="130" r="3" fill="#94a3b8"/><circle cx="160" cy="160" r="2.5" fill="#f59e0b"/><text x="30" y="35" fill="#f8fafc" font-size="13" font-weight="bold">S</text><text x="25" y="165" fill="#cbd5e1" font-size="12">A</text><text x="135" y="205" fill="#cbd5e1" font-size="12">B</text><text x="290" y="165" fill="#cbd5e1" font-size="12">C</text><text x="185" y="125" fill="#cbd5e1" font-size="12">D</text><text x="165" y="175" fill="#f59e0b" font-size="11">O</text></svg>'
+        }
+    ];
+    document.getElementById('curator-paste-input').value = JSON.stringify(sampleData, null, 2);
     showToast("Đã nạp bài mẫu Hình học không gian kèm hình vẽ vector SVG và công thức KaTeX!");
     previewPastedProblems();
 }
@@ -568,10 +556,10 @@ function renderPastedPreviewCards() {
 
     if (pastedCandidates.length === 0) {
         container.innerHTML = `
-            <div class="text-center py-12 text-slate-400">
-                <i class="fa-solid fa-list-check text-4xl mb-3 text-slate-600"></i>
-                <p class="text-sm">Chưa có bài toán nào trong danh sách duyệt.</p>
-                <p class="text-xs text-slate-500 mt-1">Dán khối JSON từ Gemini ở khung bên trái rồi bấm <strong>"Kiểm Tra & Xem Trước"</strong>.</p>
+            <div class="cur-empty-box">
+                <i class="fa-solid fa-list-check"></i>
+                <p class="cur-empty-title">Chưa có bài toán nào trong danh sách duyệt.</p>
+                <p class="cur-empty-sub">Dán khối JSON từ Gemini ở khung bên trái rồi bấm <strong>"Kiểm Tra & Xem Trước"</strong>.</p>
             </div>
         `;
         return;
@@ -579,8 +567,6 @@ function renderPastedPreviewCards() {
 
     let html = '';
     pastedCandidates.forEach((c, i) => {
-        const topicObj = Array.isArray(TOPICS) ? TOPICS.find(t => t.id === c.topic) : null;
-        const topicName = topicObj ? topicObj.shortName : `Chuyên đề ${c.topic}`;
         const dup = c.duplicateInfo;
         const isSelected = c.selected !== false;
 
@@ -589,12 +575,12 @@ function renderPastedPreviewCards() {
             const simPct = dup.similarityPct ?? dup.similarity ?? 0;
             const matchTitle = dup.matchedProblem?.title ?? dup.matchTitle ?? 'Bài trong Ngân Hàng';
             dupWarningHtml = `
-                <div class="mb-3 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center justify-between gap-2">
-                    <div class="flex items-center gap-2">
-                        <i class="fa-solid fa-triangle-exclamation text-rose-400"></i>
-                        <span>Phát hiện <strong>trùng ${simPct}%</strong> với câu trong Ngân Hàng: <em class="text-white">"${matchTitle}"</em></span>
+                <div class="cur-dup-alert">
+                    <div class="cur-dup-info">
+                        <i class="fa-solid fa-triangle-exclamation"></i>
+                        <span>Phát hiện <strong>trùng ${simPct}%</strong> với câu trong Ngân Hàng: <em>"${matchTitle}"</em></span>
                     </div>
-                    <button type="button" onclick="openDuplicateComparisonModal(${i})" class="px-2.5 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-semibold border border-rose-500/30 transition text-[11px] shrink-0">
+                    <button type="button" onclick="openDuplicateComparisonModal(${i})" class="btn-danger">
                         <i class="fa-solid fa-code-compare"></i> So sánh chi tiết
                     </button>
                 </div>
@@ -605,43 +591,43 @@ function renderPastedPreviewCards() {
         let diagStatusBadge = '';
         if (c.needsDiagram) {
             if (c.diagramImg) {
-                diagStatusBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1"><i class="fa-solid fa-image"></i> Đã có Ảnh chụp đề</span>`;
+                diagStatusBadge = `<span class="cur-pill cur-pill-done"><i class="fa-solid fa-image"></i> Đã có Ảnh chụp đề</span>`;
             } else if (c.diagramSVG) {
-                diagStatusBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 flex items-center gap-1"><i class="fa-solid fa-bezier-curve"></i> Đã có Vector SVG</span>`;
+                diagStatusBadge = `<span class="cur-pill cur-pill-svg"><i class="fa-solid fa-bezier-curve"></i> Đã có Vector SVG</span>`;
             } else {
-                diagStatusBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1"><i class="fa-solid fa-camera"></i> Cần hình vẽ (Chờ chèn ảnh/SVG)</span>`;
+                diagStatusBadge = `<span class="cur-pill cur-pill-warn"><i class="fa-solid fa-camera"></i> Cần hình vẽ (Chờ chèn ảnh/SVG)</span>`;
             }
         } else {
             if (c.diagramImg) {
-                diagStatusBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1"><i class="fa-solid fa-image"></i> Đã có Ảnh</span>`;
+                diagStatusBadge = `<span class="cur-pill cur-pill-done"><i class="fa-solid fa-image"></i> Đã có Ảnh</span>`;
             } else if (c.diagramSVG) {
-                diagStatusBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 flex items-center gap-1"><i class="fa-solid fa-bezier-curve"></i> Đã có SVG</span>`;
+                diagStatusBadge = `<span class="cur-pill cur-pill-svg"><i class="fa-solid fa-bezier-curve"></i> Đã có SVG</span>`;
             } else {
-                diagStatusBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-700/50 text-slate-400 border border-slate-600/30 flex items-center gap-1"><i class="fa-solid fa-calculator"></i> Không cần hình vẽ</span>`;
+                diagStatusBadge = `<span class="cur-pill cur-pill-muted"><i class="fa-solid fa-calculator"></i> Không cần hình vẽ</span>`;
             }
         }
 
         // Converted from MCQ badge
         let convertedBadge = '';
         if (c.isConvertedFromMCQ) {
-            convertedBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 flex items-center gap-1"><i class="fa-solid fa-shuffle"></i> Chuyển từ ${c.originalFormat || 'Trắc nghiệm'}</span>`;
+            convertedBadge = `<span class="cur-pill cur-pill-svg"><i class="fa-solid fa-shuffle"></i> Chuyển từ ${c.originalFormat || 'Trắc nghiệm'}</span>`;
         }
 
         // Diagram note box with inline quick action buttons
         let diagNoteHtml = '';
         if (c.diagramNote) {
             diagNoteHtml = `
-                <div class="mt-2.5 p-2.5 rounded-lg bg-sky-950/40 border border-sky-800/40 text-sky-200/90 text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-                    <div class="flex items-start gap-2">
-                        <i class="fa-solid fa-circle-info text-sky-400 mt-0.5 shrink-0"></i>
+                <div class="cur-diag-note">
+                    <div class="cur-diag-note-main">
+                        <i class="fa-solid fa-circle-info"></i>
                         <div><strong>Chú thích hình học & định dạng:</strong> ${c.diagramNote}</div>
                     </div>
                     ${!c.diagramImg && !c.diagramSVG ? `
-                        <div class="flex items-center gap-1.5 shrink-0 ml-auto sm:ml-0">
-                            <button type="button" onclick="event.stopPropagation(); triggerCandidateFileInput(${i})" class="px-2.5 py-1 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 font-semibold border border-sky-500/30 transition text-[11px] flex items-center gap-1">
+                        <div class="cur-btn-row">
+                            <button type="button" onclick="event.stopPropagation(); triggerCandidateFileInput(${i})" class="btn-ghost btn-sm sky-outline">
                                 <i class="fa-solid fa-arrow-up-from-bracket"></i> Chọn ảnh
                             </button>
-                            <button type="button" onclick="event.stopPropagation(); pasteImageFromClipboardForCandidate(${i})" class="px-2.5 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 font-semibold border border-emerald-500/30 transition text-[11px] flex items-center gap-1">
+                            <button type="button" onclick="event.stopPropagation(); pasteImageFromClipboardForCandidate(${i})" class="btn-ghost btn-sm emerald-outline">
                                 <i class="fa-solid fa-paste"></i> Dán Snipping Tool
                             </button>
                         </div>
@@ -654,7 +640,7 @@ function renderPastedPreviewCards() {
         let sourceBtnHtml = '';
         if (c.sourceFile || c.sourceLocation || c.sourceExcerpt) {
             sourceBtnHtml = `
-                <button type="button" onclick="openSourceInspectorModal(pastedCandidates[${i}])" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 font-semibold border border-sky-500/30 transition text-xs flex items-center gap-1.5">
+                <button type="button" onclick="openSourceInspectorModal(pastedCandidates[${i}])" class="btn-ghost btn-sm sky-outline">
                     <i class="fa-solid fa-file-pdf"></i>
                     <span>Xem vị trí gốc & PDF</span>
                 </button>
@@ -665,50 +651,50 @@ function renderPastedPreviewCards() {
         let diagramPreviewHtml = '';
         if (c.diagramImg) {
             diagramPreviewHtml = `
-                <div class="mt-3 p-3 bg-slate-950 rounded-xl border border-slate-800 text-center space-y-2">
-                    <div class="text-[11px] text-slate-400 font-semibold flex items-center justify-between">
-                        <span class="flex items-center gap-1.5 text-emerald-400"><i class="fa-solid fa-image"></i> Ảnh chụp đề gốc đã chèn:</span>
-                        <div class="flex items-center gap-1.5">
-                            <button type="button" onclick="event.stopPropagation(); triggerCandidateFileInput(${i})" class="text-[11px] px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/30 transition flex items-center gap-1">
+                <div class="cur-diag-panel">
+                    <div class="cur-diag-panel-head">
+                        <span class="cur-diag-panel-title is-img"><i class="fa-solid fa-image"></i> Ảnh chụp đề gốc đã chèn:</span>
+                        <div class="cur-btn-row">
+                            <button type="button" onclick="event.stopPropagation(); triggerCandidateFileInput(${i})" class="btn-ghost btn-sm accent-outline">
                                 <i class="fa-solid fa-arrow-up-from-bracket"></i> Đổi file ảnh
                             </button>
-                            <button type="button" onclick="event.stopPropagation(); pasteImageFromClipboardForCandidate(${i})" class="text-[11px] px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 transition flex items-center gap-1" title="Dán ảnh mới từ Clipboard (Ctrl+V)">
+                            <button type="button" onclick="event.stopPropagation(); pasteImageFromClipboardForCandidate(${i})" class="btn-ghost btn-sm emerald-outline" title="Dán ảnh mới từ Clipboard (Ctrl+V)">
                                 <i class="fa-solid fa-paste"></i> Dán Snipping Tool
                             </button>
-                            <button type="button" onclick="event.stopPropagation(); openDiagramEditModalForCandidate(${i})" class="text-[11px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition flex items-center gap-1">
+                            <button type="button" onclick="event.stopPropagation(); openDiagramEditModalForCandidate(${i})" class="btn-ghost btn-sm">
                                 <i class="fa-solid fa-pen-to-square"></i> Sửa / SVG
                             </button>
-                            <button type="button" onclick="event.stopPropagation(); removeCandidateDiagram(${i})" class="text-[11px] px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 transition flex items-center gap-1" title="Xóa ảnh này">
+                            <button type="button" onclick="event.stopPropagation(); removeCandidateDiagram(${i})" class="btn-danger" title="Xóa ảnh này">
                                 <i class="fa-solid fa-trash-can"></i> Xóa ảnh
                             </button>
                         </div>
                     </div>
-                    <div class="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800 flex justify-center">
-                        <img src="${c.diagramImg}" class="max-h-64 rounded-lg object-contain shadow-md" alt="Minh họa bài toán">
+                    <div class="cur-diag-img-wrap">
+                        <img src="${c.diagramImg}" class="cur-diag-img" alt="Minh họa bài toán">
                     </div>
                 </div>
             `;
         } else if (c.diagramSVG) {
             diagramPreviewHtml = `
-                <div class="mt-3 p-3 bg-slate-950 rounded-xl border border-slate-800 text-center flex flex-col items-center space-y-2">
-                    <div class="text-[11px] text-slate-400 font-semibold flex items-center justify-between w-full">
-                        <span class="flex items-center gap-1.5 text-indigo-400"><i class="fa-solid fa-bezier-curve"></i> Hình vẽ vector SVG minh họa:</span>
-                        <div class="flex items-center gap-1.5">
-                            <button type="button" onclick="event.stopPropagation(); triggerCandidateFileInput(${i})" class="text-[11px] px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/30 transition flex items-center gap-1">
+                <div class="cur-diag-panel">
+                    <div class="cur-diag-panel-head">
+                        <span class="cur-diag-panel-title is-svg"><i class="fa-solid fa-bezier-curve"></i> Hình vẽ vector SVG minh họa:</span>
+                        <div class="cur-btn-row">
+                            <button type="button" onclick="event.stopPropagation(); triggerCandidateFileInput(${i})" class="btn-ghost btn-sm accent-outline">
                                 <i class="fa-solid fa-camera"></i> Đổi sang ảnh chụp đề
                             </button>
-                            <button type="button" onclick="event.stopPropagation(); pasteImageFromClipboardForCandidate(${i})" class="text-[11px] px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 transition flex items-center gap-1" title="Dán đè ảnh chụp Snipping Tool">
+                            <button type="button" onclick="event.stopPropagation(); pasteImageFromClipboardForCandidate(${i})" class="btn-ghost btn-sm emerald-outline" title="Dán đè ảnh chụp Snipping Tool">
                                 <i class="fa-solid fa-paste"></i> Dán Snipping Tool
                             </button>
-                            <button type="button" onclick="event.stopPropagation(); openDiagramEditModalForCandidate(${i})" class="text-[11px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition flex items-center gap-1">
+                            <button type="button" onclick="event.stopPropagation(); openDiagramEditModalForCandidate(${i})" class="btn-ghost btn-sm">
                                 <i class="fa-solid fa-code"></i> Sửa mã SVG
                             </button>
-                            <button type="button" onclick="event.stopPropagation(); removeCandidateDiagram(${i})" class="text-[11px] px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 transition flex items-center gap-1" title="Xóa hình SVG">
+                            <button type="button" onclick="event.stopPropagation(); removeCandidateDiagram(${i})" class="btn-danger" title="Xóa hình SVG">
                                 <i class="fa-solid fa-trash-can"></i> Xóa
                             </button>
                         </div>
                     </div>
-                    <div class="overflow-auto max-h-56 max-w-full flex items-center justify-center p-2 bg-slate-900/80 rounded-lg border border-slate-800 w-full">
+                    <div class="cur-diag-svg-wrap">
                         ${c.diagramSVG}
                     </div>
                 </div>
@@ -717,38 +703,38 @@ function renderPastedPreviewCards() {
             // Interactive Drop & Paste Zone when no diagram yet
             diagramPreviewHtml = `
                 <div id="cand-drop-zone-${i}"
-                     class="mt-3 p-3.5 rounded-xl border-2 border-dashed ${c.needsDiagram ? 'border-amber-500/50 bg-amber-950/15' : 'border-slate-800/80 bg-slate-950/40'} hover:border-indigo-400 hover:bg-indigo-950/20 transition cursor-pointer"
+                     class="cur-drop-zone ${c.needsDiagram ? 'needs-diagram' : ''}"
                      ondragover="handleCandDragOver(event, ${i})"
                      ondragleave="handleCandDragLeave(event, ${i})"
                      ondrop="handleCandDrop(event, ${i})"
                      onclick="activeFocusedCandidateIndex = ${i}; triggerCandidateFileInput(${i});">
                     
-                    <div class="flex flex-col sm:flex-row items-center justify-between gap-3 text-left">
-                        <div class="flex items-center gap-3">
-                            <div class="w-10 h-10 rounded-xl ${c.needsDiagram ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : 'bg-slate-800 text-slate-400 border border-slate-700'} flex items-center justify-center text-lg shrink-0">
+                    <div class="cur-drop-row">
+                        <div class="cur-drop-info">
+                            <div class="cur-drop-icon ${c.needsDiagram ? 'needs-diagram' : ''}">
                                 <i class="fa-solid fa-camera"></i>
                             </div>
                             <div>
-                                <div class="font-bold text-xs text-white flex items-center gap-2">
+                                <div class="cur-drop-title">
                                     <span>Chèn hình ảnh từ bên ngoài cho bài này</span>
-                                    ${c.needsDiagram ? '<span class="text-[10px] font-semibold text-amber-300 bg-amber-500/20 px-2 py-0.5 rounded-full border border-amber-500/30">Cần hình vẽ đề gốc</span>' : ''}
+                                    ${c.needsDiagram ? '<span class="cur-pill cur-pill-warn">Cần hình vẽ đề gốc</span>' : ''}
                                 </div>
-                                <p class="text-[11px] text-slate-400 mt-1 leading-snug">
-                                    Dùng <strong>Win + Shift + S</strong> (Snipping Tool) chụp hình đề thi rồi bấm <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-indigo-300 font-mono text-[10px]">Ctrl + V</kbd> để dán ngay, hoặc nhấp vào đây để chọn file ảnh.
+                                <p class="cur-drop-desc">
+                                    Dùng <strong>Win + Shift + S</strong> (Snipping Tool) chụp hình đề thi rồi bấm <kbd class="cur-kbd">Ctrl + V</kbd> để dán ngay, hoặc nhấp vào đây để chọn file ảnh.
                                 </p>
                             </div>
                         </div>
-                        <div class="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
-                            <button type="button" onclick="event.stopPropagation(); activeFocusedCandidateIndex = ${i}; triggerCandidateFileInput(${i});" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shadow transition flex items-center gap-1.5">
+                        <div class="cur-btn-row">
+                            <button type="button" onclick="event.stopPropagation(); activeFocusedCandidateIndex = ${i}; triggerCandidateFileInput(${i});" class="btn-primary btn-sm">
                                 <i class="fa-solid fa-arrow-up-from-bracket"></i>
                                 <span>Tải ảnh từ máy</span>
                             </button>
-                            <button type="button" onclick="event.stopPropagation(); pasteImageFromClipboardForCandidate(${i});" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-200 border border-emerald-500/40 transition flex items-center gap-1.5" title="Dán ảnh Snipping Tool từ Clipboard">
+                            <button type="button" onclick="event.stopPropagation(); pasteImageFromClipboardForCandidate(${i});" class="btn-ghost btn-sm emerald-outline" title="Dán ảnh Snipping Tool từ Clipboard">
                                 <i class="fa-solid fa-paste"></i>
                                 <span>Dán Snipping Tool</span>
                             </button>
-                            <button type="button" onclick="event.stopPropagation(); openDiagramEditModalForCandidate(${i});" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition flex items-center gap-1" title="Mở hộp thoại nâng cao (Mã SVG / Tùy chọn nâng cao)">
-                                <i class="fa-solid fa-bezier-curve text-indigo-400"></i>
+                            <button type="button" onclick="event.stopPropagation(); openDiagramEditModalForCandidate(${i});" class="btn-ghost btn-sm" title="Mở hộp thoại nâng cao (Mã SVG / Tùy chọn nâng cao)">
+                                <i class="fa-solid fa-bezier-curve"></i>
                                 <span>Mã SVG / Nâng cao</span>
                             </button>
                         </div>
@@ -763,23 +749,23 @@ function renderPastedPreviewCards() {
                  onmouseenter="activeFocusedCandidateIndex = ${i}"
                  onclick="activeFocusedCandidateIndex = ${i}"
                  onfocus="activeFocusedCandidateIndex = ${i}"
-                 class="p-4 rounded-xl bg-slate-900/90 border ${isSelected ? 'border-indigo-500/50 shadow-lg shadow-indigo-500/5' : 'border-slate-800 opacity-60'} transition hover:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/40">
+                 class="cur-card ${isSelected ? 'is-selected' : 'is-dimmed'}">
                 
                 <!-- Hidden File Input for this Candidate -->
                 <input type="file" id="cand-file-input-${i}" accept="image/*" class="hidden" onchange="handleCandidateDirectUpload(${i}, event)">
 
-                <div class="flex items-start justify-between gap-3 mb-2">
-                    <div class="flex items-center gap-2.5 flex-1 min-w-0">
-                        <input type="checkbox" id="cand-chk-${i}" ${isSelected ? 'checked' : ''} onchange="toggleCandidateSelection(${i}, this.checked)" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-700 bg-slate-800 cursor-pointer">
-                        <span class="w-6 h-6 rounded-lg bg-indigo-500/20 text-indigo-400 flex items-center justify-center font-bold text-xs shrink-0">${i+1}</span>
-                        <div class="truncate">
-                            <h4 class="font-bold text-sm text-white truncate cursor-pointer hover:text-indigo-300" onclick="document.getElementById('cand-chk-${i}').click()">${c.title}</h4>
-                            <div class="flex items-center gap-2 text-xs text-slate-400">
-                                <span class="text-indigo-400 font-semibold">${c.topic.toUpperCase()}</span> • <span>${c.subtopic}</span>
+                <div class="cur-card-head">
+                    <div class="cur-card-head-left">
+                        <input type="checkbox" id="cand-chk-${i}" ${isSelected ? 'checked' : ''} onchange="toggleCandidateSelection(${i}, this.checked)" class="cur-chk">
+                        <span class="cur-idx-badge">${i+1}</span>
+                        <div class="cur-card-title-wrap">
+                            <h4 class="cur-card-title" onclick="document.getElementById('cand-chk-${i}').click()">${c.title}</h4>
+                            <div class="cur-card-sub">
+                                <span class="cur-card-topic">${c.topic.toUpperCase()}</span> • <span>${c.subtopic}</span>
                             </div>
                         </div>
                     </div>
-                    <div class="flex items-center gap-1.5 shrink-0">
+                    <div class="cur-card-badges">
                         ${diagStatusBadge}
                         ${convertedBadge}
                     </div>
@@ -787,32 +773,32 @@ function renderPastedPreviewCards() {
 
                 ${dupWarningHtml}
 
-                <div class="problem-text text-sm text-slate-300 bg-slate-950/60 p-3 rounded-lg border border-slate-800/80 mb-2 leading-relaxed">
+                <div class="problem-text cur-problem-box">
                     ${c.problem}
                 </div>
 
                 ${diagNoteHtml}
                 ${diagramPreviewHtml}
 
-                <div class="mt-3 pt-3 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
-                    <div class="flex items-center gap-2 truncate max-w-[50%]">
-                        <i class="fa-solid fa-bookmark text-slate-500"></i>
-                        <span class="truncate">Nguồn: <strong class="text-slate-300">${c.source}</strong> ${c.sourceLocation ? `(${c.sourceLocation})` : ''}</span>
+                <div class="cur-card-footer">
+                    <div class="cur-source-meta">
+                        <i class="fa-solid fa-bookmark"></i>
+                        <span>Nguồn: <strong>${c.source}</strong> ${c.sourceLocation ? `(${c.sourceLocation})` : ''}</span>
                     </div>
-                    <div class="flex items-center gap-2">
+                    <div class="cur-btn-row">
                         ${sourceBtnHtml}
-                        <button type="button" onclick="event.stopPropagation(); triggerCandidateFileInput(${i})" class="px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 font-semibold border border-indigo-500/30 transition text-xs flex items-center gap-1.5" title="Tải ảnh minh họa từ máy tính">
+                        <button type="button" onclick="event.stopPropagation(); triggerCandidateFileInput(${i})" class="btn-ghost btn-sm accent-outline" title="Tải ảnh minh họa từ máy tính">
                             <i class="fa-solid fa-arrow-up-from-bracket"></i>
                             <span>Tải ảnh</span>
                         </button>
-                        <button type="button" onclick="event.stopPropagation(); openDiagramEditModalForCandidate(${i})" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold border border-slate-700 transition text-xs flex items-center gap-1.5" title="Chụp / Dán hoặc sửa hình vẽ minh họa">
+                        <button type="button" onclick="event.stopPropagation(); openDiagramEditModalForCandidate(${i})" class="btn-ghost btn-sm" title="Chụp / Dán hoặc sửa hình vẽ minh họa">
                             <i class="fa-solid fa-camera"></i>
                             <span>${c.diagramImg ? 'Đổi ảnh' : (c.diagramSVG ? 'Sửa SVG' : 'Thêm hình')}</span>
                         </button>
-                        <button type="button" onclick="commitSingleCandidate(${i})" class="px-2.5 py-1 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-200 font-semibold border border-emerald-500/40 transition text-xs flex items-center gap-1">
+                        <button type="button" onclick="commitSingleCandidate(${i})" class="btn-primary btn-sm btn-emerald">
                             <i class="fa-solid fa-plus"></i> Nạp bài này
                         </button>
-                        <button type="button" onclick="removeCandidate(${i})" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 transition text-xs" title="Xóa khỏi danh sách xem trước">
+                        <button type="button" onclick="removeCandidate(${i})" class="cur-icon-btn is-danger" title="Xóa khỏi danh sách xem trước">
                             <i class="fa-solid fa-trash-can"></i>
                         </button>
                     </div>
@@ -861,7 +847,7 @@ function previewPastedProblems() {
 
             // Render HTML table
             const tableLines = mdTable.split('\n').filter(l => l.trim().length > 0);
-            let htmlTable = '<table class="w-full text-left border-collapse border border-slate-800 text-[11px]">';
+            let htmlTable = '<table class="cur-audit-table">';
             tableLines.forEach((line, idx) => {
                 if (/^\s*\|?\s*[-: ]+\|\s*[-: |]*$/.test(line)) return;
                 const cells = line.split('|').map(c => c.trim());
@@ -869,18 +855,18 @@ function previewPastedProblems() {
                 if (cells.length > 0 && cells[cells.length - 1] === '') cells.pop();
                 
                 if (idx === 0) {
-                    htmlTable += '<thead class="bg-slate-900 text-slate-200"><tr>';
-                    cells.forEach(c => { htmlTable += `<th class="p-2 border border-slate-800 font-bold">${c}</th>`; });
+                    htmlTable += '<thead><tr>';
+                    cells.forEach(c => { htmlTable += `<th>${c}</th>`; });
                     htmlTable += '</tr></thead><tbody>';
                 } else {
-                    htmlTable += '<tr class="border-b border-slate-800/80 hover:bg-slate-900/50">';
+                    htmlTable += '<tr>';
                     cells.forEach(c => {
                         let badgeClass = '';
-                        if (c.includes('ĐƯỢC CHỌN')) badgeClass = 'text-emerald-300 font-bold';
-                        else if (c.includes('LOẠI BỎ')) badgeClass = 'text-rose-400 font-semibold';
-                        else if (c.includes('Cần hình vẽ') || c.includes('CẦN HÌNH VẼ')) badgeClass = 'text-amber-300 font-medium';
-                        else if (c.includes('Không cần') || c.includes('KHÔNG CẦN')) badgeClass = 'text-slate-400';
-                        htmlTable += `<td class="p-2 border border-slate-800/80 ${badgeClass}">${c}</td>`;
+                        if (c.includes('ĐƯỢC CHỌN')) badgeClass = 'cur-audit-selected';
+                        else if (c.includes('LOẠI BỎ')) badgeClass = 'cur-audit-rejected';
+                        else if (c.includes('Cần hình vẽ') || c.includes('CẦN HÌNH VẼ')) badgeClass = 'cur-audit-diagram';
+                        else if (c.includes('Không cần') || c.includes('KHÔNG CẦN')) badgeClass = 'cur-audit-none';
+                        htmlTable += `<td class="${badgeClass}">${c}</td>`;
                     });
                     htmlTable += '</tr>';
                 }
@@ -938,8 +924,8 @@ function previewPastedProblems() {
             showToast("Không tìm thấy cấu trúc câu hỏi hợp lệ trong nội dung vừa dán!", "error");
             if (container) {
                 container.innerHTML = `
-                    <div class="glass-card rounded-xl p-5 border border-rose-500/40 bg-rose-950/20 text-rose-300 text-xs space-y-2">
-                        <strong class="text-sm font-bold flex items-center gap-2"><i class="fa-solid fa-triangle-exclamation text-rose-400"></i>Không tìm thấy khối JSON câu hỏi:</strong>
+                    <div class="cur-error-box">
+                        <strong class="cur-error-title"><i class="fa-solid fa-triangle-exclamation"></i>Không tìm thấy khối JSON câu hỏi:</strong>
                         <p>Dường như bạn mới dán bảng đánh giá hoặc khối JSON bị cắt ngắn. Hãy kiểm tra và đảm bảo sao chép toàn bộ khối <code>\`\`\`json ... \`\`\`</code> từ Gemini!</p>
                     </div>
                 `;
@@ -1019,8 +1005,8 @@ function previewPastedProblems() {
         showToast(`Lỗi xử lý dữ liệu: ${globalErr.message}`, "error");
         if (container) {
             container.innerHTML = `
-                <div class="glass-card rounded-xl p-4 border border-rose-500/40 bg-rose-950/20 text-rose-300 text-xs">
-                    <strong class="font-bold">Đã xảy ra lỗi:</strong> ${globalErr.message}. Vui lòng kiểm tra lại định dạng JSON!
+                <div class="cur-error-box">
+                    <strong class="cur-error-title">Đã xảy ra lỗi:</strong> ${globalErr.message}. Vui lòng kiểm tra lại định dạng JSON!
                 </div>
             `;
         }
@@ -1120,8 +1106,8 @@ function renderCustomProblemsManageList() {
 
     if (customProblems.length === 0) {
         listContainer.innerHTML = `
-            <div class="text-center py-8 text-slate-500 text-xs border border-dashed border-slate-800 rounded-xl">
-                Chưa có câu hỏi nào do bạn tự nạp. Hãy sang <strong>Tab 1 (Dán & Nạp Đề Bài)</strong> để thêm bài mới!
+            <div class="cur-empty-box">
+                <p>Chưa có câu hỏi nào do bạn tự nạp. Hãy sang <strong>Tab 1 (Dán & Nạp Đề Bài)</strong> để thêm bài mới!</p>
             </div>
         `;
         return;
@@ -1133,26 +1119,26 @@ function renderCustomProblemsManageList() {
         const hasDiag = hasProblemDiagram(p);
         const isImg = Boolean(p.diagramImg || (p.diagram && (p.diagram.startsWith('http') || p.diagram.startsWith('data:image'))));
         const diagBadge = hasDiag 
-            ? `<span class="px-1.5 py-0.5 rounded ${isImg ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'} text-[9px] font-bold shrink-0 flex items-center gap-1"><i class="fa-solid ${isImg ? 'fa-image' : 'fa-bezier-curve'}"></i>${isImg ? 'Ảnh đề' : 'SVG'}</span>`
+            ? `<span class="cur-pill ${isImg ? 'cur-pill-done' : 'cur-pill-svg'}"><i class="fa-solid ${isImg ? 'fa-image' : 'fa-bezier-curve'}"></i>${isImg ? 'Ảnh đề' : 'SVG'}</span>`
             : '';
 
         return `
-            <div class="flex items-center justify-between p-3 rounded-xl bg-slate-950/80 border border-slate-800 text-xs hover:border-slate-700 transition">
-                <div class="flex items-center gap-2.5 truncate pr-2">
-                    <span class="font-bold text-purple-400 font-mono">#${idx+1}</span>
-                    <span class="text-white truncate font-medium">${p.title}</span>
-                    <span class="text-[10px] text-slate-400 shrink-0">(${p.source})</span>
-                    <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-indigo-300 shrink-0">${topicDisplay}</span>
+            <div class="cur-manage-row">
+                <div class="cur-manage-main">
+                    <span class="cur-manage-idx">#${idx+1}</span>
+                    <span class="cur-manage-title">${p.title}</span>
+                    <span class="cur-manage-source">(${p.source})</span>
+                    <span class="cur-manage-topic">${topicDisplay}</span>
                     ${diagBadge}
                 </div>
-                <div class="flex items-center gap-1 shrink-0">
-                    <button onclick="openDiagramEditModal('${p.id}')" class="text-indigo-400 hover:text-indigo-300 px-2 py-1 rounded hover:bg-slate-800 transition" title="Thêm / Sửa hình vẽ hoặc dán ảnh">
+                <div class="cur-manage-actions">
+                    <button onclick="openDiagramEditModal('${p.id}')" class="cur-icon-btn" title="Thêm / Sửa hình vẽ hoặc dán ảnh">
                         <i class="fa-solid fa-camera"></i>
                     </button>
-                    <button onclick="openDetailModal('${p.id}'); closeCuratorModal();" class="text-indigo-400 hover:text-indigo-300 px-2 py-1 rounded hover:bg-slate-800 transition" title="Mở làm bài / Xem định hướng">
+                    <button onclick="openDetailModal('${p.id}'); closeCuratorModal();" class="cur-icon-btn" title="Mở làm bài / Xem định hướng">
                         <i class="fa-solid fa-eye"></i>
                     </button>
-                    <button onclick="deleteCustomProblem('${p.id}', event)" class="text-rose-400 hover:text-rose-300 px-2 py-1 rounded hover:bg-rose-500/10 transition" title="Xóa câu này">
+                    <button onclick="deleteCustomProblem('${p.id}', event)" class="cur-icon-btn is-danger" title="Xóa câu này">
                         <i class="fa-solid fa-trash-can"></i>
                     </button>
                 </div>

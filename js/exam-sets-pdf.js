@@ -2043,6 +2043,33 @@ const viewerPdfState = {
   renderToken: 0,
   activeTasks: new Set()
 };
+let viewerPdfIdleTimer = null;
+
+function cancelViewerPdfIdleCleanup() {
+  if (viewerPdfIdleTimer) {
+    clearTimeout(viewerPdfIdleTimer);
+    viewerPdfIdleTimer = null;
+  }
+}
+
+function scheduleViewerPdfIdleCleanup(delayMs = 60000) {
+  cancelViewerPdfIdleCleanup();
+  viewerPdfIdleTimer = setTimeout(() => {
+    viewerPdfIdleTimer = null;
+    const modal = document.getElementById('exam-set-viewer-modal');
+    if (!modal || modal.classList.contains('hidden')) {
+      destroyViewerPdfRuntime();
+    }
+  }, delayMs);
+}
+
+function releaseViewerCanvasMemory(containerEl) {
+  if (!containerEl) return;
+  containerEl.querySelectorAll('canvas').forEach((canvas) => {
+    canvas.width = 0;
+    canvas.height = 0;
+  });
+}
 
 function buildSafePdfFilename(rawName, suffix = '') {
   const combine = suffix ? `${rawName || 'Bo_De'}_${suffix}` : `${rawName || 'Bo_De'}`;
@@ -2377,6 +2404,7 @@ function cancelViewerPdfRender() {
 }
 
 function destroyViewerPdfRuntime() {
+  cancelViewerPdfIdleCleanup();
   cancelViewerPdfRender();
   if (viewerPdfState.pdfDoc) {
     try {
@@ -2398,7 +2426,7 @@ async function getPdfArrayBufferForSet(set, exam = null) {
     viewerPdfState.arrayBuffer &&
     viewerPdfState.arrayBuffer.byteLength > 0
   ) {
-    return { status: 'ok', blobId, arrayBuffer: viewerPdfState.arrayBuffer.slice(0) };
+    return { status: 'ok', blobId, arrayBuffer: viewerPdfState.arrayBuffer };
   }
   if (!window.HsgPdfBlobStore || typeof window.HsgPdfBlobStore.getBlob !== 'function') {
     return { status: 'no-idb', blobId, arrayBuffer: null };
@@ -2412,6 +2440,7 @@ async function getPdfArrayBufferForSet(set, exam = null) {
 }
 
 async function ensureViewerPdfLoaded(blobId, arrayBuffer) {
+  cancelViewerPdfIdleCleanup();
   await ensurePdfJsReady();
   if (viewerPdfState.blobId === blobId && viewerPdfState.pdfDoc) {
     if (
@@ -2419,18 +2448,17 @@ async function ensureViewerPdfLoaded(blobId, arrayBuffer) {
       arrayBuffer &&
       arrayBuffer.byteLength > 0
     ) {
-      viewerPdfState.arrayBuffer = arrayBuffer.slice(0);
+      viewerPdfState.arrayBuffer = arrayBuffer;
     }
     return viewerPdfState.pdfDoc;
   }
   destroyViewerPdfRuntime();
-  // Clone before handing to PDF.js because PDF.js transfers & detaches the buffer in its Web Worker
-  const cachedBuffer = arrayBuffer.slice(0);
+  // Clone once before handing to PDF.js because PDF.js transfers & detaches the buffer in its Web Worker
   const workerData = new Uint8Array(arrayBuffer.slice(0));
   const loadingTask = pdfjsLib.getDocument({ data: workerData });
   const pdfDoc = await loadingTask.promise;
   viewerPdfState.blobId = blobId;
-  viewerPdfState.arrayBuffer = cachedBuffer;
+  viewerPdfState.arrayBuffer = arrayBuffer;
   viewerPdfState.pdfDoc = pdfDoc;
   return pdfDoc;
 }
@@ -2455,6 +2483,7 @@ async function renderViewerPdfRange(containerEl, stageEl, range, options = {}) {
   const stageWidth = stageEl ? Math.max(260, stageEl.clientWidth - 28) : 820;
   const targetFitWidth = Math.min(880, stageWidth);
 
+  releaseViewerCanvasMemory(containerEl);
   containerEl.innerHTML = '';
 
   let firstEffectiveScale = zoomScale;
@@ -2723,7 +2752,10 @@ window.printPdfBytes = printPdfBytes;
 window.getPdfArrayBufferForSet = getPdfArrayBufferForSet;
 window.ensureViewerPdfLoaded = ensureViewerPdfLoaded;
 window.renderViewerPdfRange = renderViewerPdfRange;
+window.releaseViewerCanvasMemory = releaseViewerCanvasMemory;
 window.cancelViewerPdfRender = cancelViewerPdfRender;
 window.destroyViewerPdfRuntime = destroyViewerPdfRuntime;
+window.scheduleViewerPdfIdleCleanup = scheduleViewerPdfIdleCleanup;
+window.cancelViewerPdfIdleCleanup = cancelViewerPdfIdleCleanup;
 window.exportSingleExamSetPdf = exportSingleExamSetPdf;
 window.exportBatchExamSetsPdf = exportBatchExamSetsPdf;

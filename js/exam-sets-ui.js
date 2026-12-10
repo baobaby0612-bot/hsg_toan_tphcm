@@ -51,12 +51,27 @@ async function refreshExamSetsBlobAvailability(rerenderIfInExamSets = false) {
     return esAvailableBlobIds;
   }
   try {
-    esAvailableBlobIds = await window.HsgPdfBlobStore.listBlobIds();
-    if (rerenderIfInExamSets && window.activeWorkspaceMode === 'exam-sets') {
+    const nextIds = await window.HsgPdfBlobStore.listBlobIds();
+    let changed = nextIds.size !== esAvailableBlobIds.size;
+    if (!changed) {
+      for (const id of nextIds) {
+        if (!esAvailableBlobIds.has(id)) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    esAvailableBlobIds = nextIds;
+    if (rerenderIfInExamSets && changed && window.activeWorkspaceMode === 'exam-sets') {
       renderExamSetsWorkspace();
     }
   } catch (e) {
-    esAvailableBlobIds = new Set();
+    if (esAvailableBlobIds.size > 0) {
+      esAvailableBlobIds = new Set();
+      if (rerenderIfInExamSets && window.activeWorkspaceMode === 'exam-sets') {
+        renderExamSetsWorkspace();
+      }
+    }
   }
   return esAvailableBlobIds;
 }
@@ -138,6 +153,11 @@ function switchWorkspaceMode(mode, skipBankRender = false) {
     if (setsView) setsView.classList.add('hidden');
     if (bankView) bankView.classList.remove('hidden');
     if (examSetsNavBtn) examSetsNavBtn.classList.remove('active');
+
+    const viewerModal = document.getElementById('exam-set-viewer-modal');
+    if ((!viewerModal || viewerModal.classList.contains('hidden')) && typeof window.destroyViewerPdfRuntime === 'function') {
+      window.destroyViewerPdfRuntime();
+    }
 
     if (!skipBankRender) {
       restoreBankHeaderFromState();
@@ -774,9 +794,14 @@ function esSelectSet(setId) {
   renderExamSetsWorkspace();
 }
 
+let esSearchTimer = null;
+
 function esOnSearchInput(val) {
   esSearchQuery = val || '';
-  renderExamSetsListOnly();
+  clearTimeout(esSearchTimer);
+  esSearchTimer = setTimeout(() => {
+    renderExamSetsListOnly();
+  }, 150);
 }
 
 function esOnStatusFilterChange(val) {
@@ -795,6 +820,7 @@ function esQuickFilterStatus(st) {
 }
 
 function esResetFilters() {
+  clearTimeout(esSearchTimer);
   esSearchQuery = '';
   esStatusFilter = 'all';
   esTypeFilter = 'all';
@@ -804,6 +830,14 @@ function esResetFilters() {
 function esToggleExamSelection(examId, checked) {
   if (checked) esSelectedExamIds.add(examId);
   else esSelectedExamIds.delete(examId);
+  const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(examId) : examId;
+  const card = document.querySelector(`.es-exam-card[data-es-exam-id="${safeId}"]`);
+  if (card) {
+    card.classList.toggle('is-selected', Boolean(checked));
+    const activeSet = typeof window.getActiveExamSet === 'function' ? window.getActiveExamSet() : null;
+    if (activeSet) renderBatchToolbars(activeSet, getFilteredExamsForSet(activeSet));
+    return;
+  }
   renderExamSetsListOnly();
 }
 
@@ -1423,6 +1457,10 @@ async function openExamSetViewer(setId, examId) {
   const modal = document.getElementById('exam-set-viewer-modal');
   if (!modal) return;
 
+  if (typeof window.cancelViewerPdfIdleCleanup === 'function') {
+    window.cancelViewerPdfIdleCleanup();
+  }
+
   esViewerState.setId = setId;
   esViewerState.examId = examId;
   esViewerState.activeTab = 'exam';
@@ -1459,6 +1497,16 @@ function closeExamSetViewer() {
   }
   if (typeof window.cancelViewerPdfRender === 'function') {
     window.cancelViewerPdfRender();
+  }
+  const pagesEl = document.getElementById('es-viewer-pages-container');
+  if (pagesEl) {
+    if (typeof window.releaseViewerCanvasMemory === 'function') {
+      window.releaseViewerCanvasMemory(pagesEl);
+    }
+    pagesEl.innerHTML = '';
+  }
+  if (typeof window.scheduleViewerPdfIdleCleanup === 'function') {
+    window.scheduleViewerPdfIdleCleanup(60000);
   }
   const modal = document.getElementById('exam-set-viewer-modal');
   if (modal) modal.classList.add('hidden');

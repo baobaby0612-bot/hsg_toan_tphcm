@@ -98,14 +98,14 @@ function openSourceInspectorModal(data) {
     if (data.isConvertedFromMCQ) {
         if (formatBadgeEl) {
             formatBadgeEl.textContent = `Chuyển từ ${data.originalFormat || 'Trắc nghiệm'} sang Tự Luận`;
-            formatBadgeEl.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30';
+            formatBadgeEl.className = 'badge badge-mcq';
         }
         if (convBox) convBox.classList.remove('hidden');
         if (convDesc) convDesc.textContent = `Bài toán gốc ở dạng [${data.originalFormat || 'Trắc nghiệm / Đúng Sai'}]. Đã được biên soạn lại thành bài toán Tự Luận hoàn chỉnh gồm các ý dẫn dắt, biểu điểm chi tiết phù hợp với barem chấm thi của Sở GD&ĐT TP.HCM.`;
     } else {
         if (formatBadgeEl) {
             formatBadgeEl.textContent = 'Tự luận gốc chuẩn';
-            formatBadgeEl.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+            formatBadgeEl.className = 'badge badge-diagram';
         }
         if (convBox) convBox.classList.add('hidden');
     }
@@ -509,25 +509,6 @@ function removeCandidateDiagram(idx) {
     showToast("Đã xóa hình vẽ của bài này!");
 }
 
-// Toggle candidate hint in Tab 1 preview
-function toggleCandPreviewHint(idx) {
-    const box = document.getElementById(`cand-hint-box-${idx}`);
-    const icon = document.getElementById(`cand-hint-icon-${idx}`);
-    const label = document.getElementById(`cand-hint-label-${idx}`);
-    if (!box) return;
-    const isHidden = box.classList.contains('hidden');
-    if (isHidden) {
-        box.classList.remove('hidden');
-        if (icon) icon.className = 'fa-solid fa-eye-slash text-rose-400';
-        if (label) label.textContent = 'Ẩn định hướng giải & Bẫy tự luận';
-        renderAllMath();
-    } else {
-        box.classList.add('hidden');
-        if (icon) icon.className = 'fa-solid fa-eye text-indigo-400';
-        if (label) label.textContent = 'Hiện định hướng giải & Bẫy tự luận';
-    }
-}
-
 // Toggle card hint on main page problem card (Lazy Hint KaTeX)
 function toggleCardHint(probId) {
     const box = document.getElementById(`card-hint-box-${probId}`);
@@ -621,21 +602,21 @@ function handleCandDragOver(event, idx) {
     event.preventDefault();
     event.stopPropagation();
     const zone = document.getElementById(`cand-drop-zone-${idx}`);
-    if (zone) zone.classList.add('border-indigo-400', 'bg-indigo-950/40');
+    if (zone) zone.classList.add('is-dragover');
 }
 
 function handleCandDragLeave(event, idx) {
     event.preventDefault();
     event.stopPropagation();
     const zone = document.getElementById(`cand-drop-zone-${idx}`);
-    if (zone) zone.classList.remove('border-indigo-400', 'bg-indigo-950/40');
+    if (zone) zone.classList.remove('is-dragover');
 }
 
 function handleCandDrop(event, idx) {
     event.preventDefault();
     event.stopPropagation();
     const zone = document.getElementById(`cand-drop-zone-${idx}`);
-    if (zone) zone.classList.remove('border-indigo-400', 'bg-indigo-950/40');
+    if (zone) zone.classList.remove('is-dragover');
 
     if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length > 0) {
         const file = event.dataTransfer.files[0];

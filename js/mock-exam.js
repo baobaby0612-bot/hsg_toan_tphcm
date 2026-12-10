@@ -825,10 +825,6 @@ p {
     setTimeout(restoreTitleAndCleanup, 4000);
 }
 
-function printExamPaper() {
-    exportExamVectorPDF(currentExamViewMode || 'exam');
-}
-
 function markGeneratedExamAsReview() {
     currentMockExam.forEach(p => {
         if (p) problemStatus[p.id] = 'done';

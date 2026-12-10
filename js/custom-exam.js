@@ -431,11 +431,41 @@ function ceProblemUsageStats(p, usageMap) {
     return { total: parts.length, remaining, parts };
 }
 
+const cePlainTextCache = new WeakMap();
+let ceSearchTimer = null;
+
 function ceSnippet(html, max) {
     const d = document.createElement('div');
     d.innerHTML = html;
     const t = (d.textContent || '').replace(/\s+/g, ' ').trim();
     return t.length > max ? t.slice(0, max) + '…' : t;
+}
+
+function ceGetSearchHaystack(p) {
+    if (!p || typeof p !== 'object') return '';
+    let cached = cePlainTextCache.get(p);
+    if (cached !== undefined) return cached;
+    const plain = ceSnippet(p.problem || '', 4000);
+    cached = `${p.title || ''} ${p.source || ''} ${p.subtopic || ''} ${plain}`.toLowerCase();
+    cePlainTextCache.set(p, cached);
+    return cached;
+}
+
+function ceDebouncedSearch() {
+    clearTimeout(ceSearchTimer);
+    ceSearchTimer = setTimeout(() => {
+        ceVisibleCount = 40;
+        ceRenderBank();
+    }, 180);
+}
+
+function ceOnFilterToggleChange() {
+    const hideDoneEl = document.getElementById('ce-hide-done');
+    const hideUsedEl = document.getElementById('ce-hide-used');
+    try { localStorage.setItem('hsg_ce_hide_done_v1', hideDoneEl?.checked ? '1' : '0'); } catch (e) {}
+    try { localStorage.setItem('hsg_ce_hide_used_v1', hideUsedEl ? (hideUsedEl.checked ? '1' : '0') : '1'); } catch (e) {}
+    ceVisibleCount = 40;
+    ceRenderBank();
 }
 
 function ceRenderMath(el) {
@@ -457,8 +487,6 @@ function ceRenderBank() {
     const hideDone = !!hideDoneEl?.checked;
     const hideUsedEl = document.getElementById('ce-hide-used');
     const hideUsed = hideUsedEl ? !!hideUsedEl.checked : true;
-    try { localStorage.setItem('hsg_ce_hide_done_v1', hideDone ? '1' : '0'); } catch (e) {}
-    try { localStorage.setItem('hsg_ce_hide_used_v1', hideUsed ? '1' : '0'); } catch (e) {}
     const usageMap = ceUsageMap();
     const rows = [];
     PROBLEMS.forEach((p, pi) => {
@@ -468,10 +496,7 @@ function ceRenderBank() {
         if (hideDone && isDone) return;
         const stats = ceProblemUsageStats(p, usageMap);
         if (hideUsed && stats.remaining === 0) return;
-        if (q) {
-            const hay = ((p.title || '') + ' ' + (p.source || '') + ' ' + (p.subtopic || '') + ' ' + ceSnippet(p.problem, 4000)).toLowerCase();
-            if (!hay.includes(q)) return;
-        }
+        if (q && !ceGetSearchHaystack(p).includes(q)) return;
         rows.push({ pi, stats });
     });
     const shown = rows.slice(0, ceVisibleCount);
@@ -481,8 +506,10 @@ function ceRenderBank() {
         box.innerHTML = '<div class="ce-empty">Không có bài nào khớp bộ lọc hiện tại.</div>';
         return;
     }
+    let hasTitleMath = false;
     box.innerHTML = shown.map(({ pi, stats }) => {
         const p = PROBLEMS[pi];
+        if ((p.title || '').includes('$')) hasTitleMath = true;
         const open = ceExpanded.has(pi);
         const isDone = typeof problemStatus !== 'undefined' && problemStatus[p.id] === 'done';
         const hasDiag = ceProblemHasDiagram(p);
@@ -517,7 +544,9 @@ function ceRenderBank() {
             </div>${body}</div>`;
     }).join('') + (rows.length > shown.length
         ? `<button class="btn-ghost btn-sm" style="margin:8px auto;display:block" onclick="ceMore()">Hiện thêm (${rows.length - shown.length})</button>` : '');
-    ceRenderMath(box);
+    if (ceExpanded.size > 0 || hasTitleMath) {
+        ceRenderMath(box);
+    }
 }
 
 function ceRenderExam() {

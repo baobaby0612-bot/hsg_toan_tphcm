@@ -986,12 +986,20 @@ function initApp() {
   checkAndShowRestoreBanner();
 
   const scroller = document.getElementById('workspace-scroll');
-  if (scroller) {
-    scroller.addEventListener('scroll', () => {
-      const btn = document.getElementById('back-to-top-btn');
-      if (!btn) return;
-      btn.classList.toggle('hidden', scroller.scrollTop <= 420);
-    });
+  const backToTopBtn = document.getElementById('back-to-top-btn');
+  if (scroller && backToTopBtn) {
+    let isBackToTopVisible = !backToTopBtn.classList.contains('hidden');
+    scroller.addEventListener(
+      'scroll',
+      () => {
+        const shouldShow = scroller.scrollTop > 420;
+        if (shouldShow !== isBackToTopVisible) {
+          isBackToTopVisible = shouldShow;
+          backToTopBtn.classList.toggle('hidden', !shouldShow);
+        }
+      },
+      { passive: true }
+    );
   }
 
   if (typeof renderMathInElement !== 'function') {
