@@ -257,11 +257,19 @@ async function autoDetectExamBoundaries(pdfDoc, onProgress, cancelToken) {
   const noiseFreq = new Map();
   pageData.forEach((pd) => {
     const edgeLines = new Set();
+    const isStructuralBoundaryLine = (txt) =>
+      Boolean(matchExamStartLine(txt)) ||
+      RE_ANSWER_START.test(txt) ||
+      RE_SO_GD_HCM.test(txt) ||
+      RE_KY_THI_HSG.test(txt);
+
     pd.lines.slice(0, 2).forEach((l) => {
+      if (isStructuralBoundaryLine(l.text)) return;
       const k = normalizeHeaderNoiseKey(l.text);
       if (k.length >= 4) edgeLines.add(k);
     });
     pd.lines.slice(-2).forEach((l) => {
+      if (isStructuralBoundaryLine(l.text)) return;
       const k = normalizeHeaderNoiseKey(l.text);
       if (k.length >= 4) edgeLines.add(k);
     });
