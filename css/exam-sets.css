@@ -2210,9 +2210,14 @@ button.es-stat-chip.active {
 
 @media (max-width: 960px) {
   .es-scoring-row {
-    grid-template-columns: 1fr 92px 30px;
+    grid-template-columns: minmax(0, 1fr) 78px 30px;
     gap: 6px;
     padding: 7px 8px;
+  }
+  .es-scoring-row input {
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
   }
 
   .es-dg-q-row {
