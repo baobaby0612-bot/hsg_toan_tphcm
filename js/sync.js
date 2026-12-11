@@ -64,7 +64,8 @@ const lastAppliedRemoteStamp = {
   hsg_progress: 0,
   hsg_custom_problems: 0,
   hsg_diagrams: 0,
-  hsg_exam_sets: 0
+  hsg_exam_sets: 0,
+  studyos_hsg_sets_bridge: 0
 };
 let hasSyncedInitialCloud = false;
 
@@ -87,6 +88,7 @@ function resetSyncTracking() {
   lastAppliedRemoteStamp.hsg_custom_problems = 0;
   lastAppliedRemoteStamp.hsg_diagrams = 0;
   lastAppliedRemoteStamp.hsg_exam_sets = 0;
+  lastAppliedRemoteStamp.studyos_hsg_sets_bridge = 0;
   hasSyncedInitialCloud = false;
 }
 
@@ -1135,6 +1137,21 @@ async function pushAllToCloud(showDoneToast = false, sectionsOverride = null) {
         chunks: examSetsPacked.chunks.length,
         run: () => writeChunkedSection('hsg_exam_sets', examSetsPacked.chunks)
       });
+
+      if (typeof window.buildExamSetsMetaPayload === 'function') {
+        const metaPayload = sanitizeForFirestore({
+          ...window.buildExamSetsMetaPayload(),
+          clientId: CLIENT_ID
+        });
+        jobs.push({
+          name: 'hsg_exam_sets_meta',
+          section: 'examSets',
+          label: 'Cầu nối StudyOS',
+          bytes: utf8ByteSize(metaPayload),
+          chunks: 1,
+          run: () => setDoc(getUserDocRef('hsg_exam_sets_meta'), metaPayload)
+        });
+      }
     }
 
     const results = await Promise.allSettled(jobs.map((j) => j.run()));
@@ -1256,6 +1273,45 @@ function applyRemoteChunk(data, meta = {}) {
   }
 }
 
+async function handleRemoteStudyOSBridge(bridgeData) {
+  if (!bridgeData || typeof bridgeData !== 'object') return;
+  const incomingStamp = Number(bridgeData.updatedAt) || 0;
+  if (incomingStamp > 0 && incomingStamp <= lastAppliedRemoteStamp.studyos_hsg_sets_bridge) {
+    return;
+  }
+  lastAppliedRemoteStamp.studyos_hsg_sets_bridge = incomingStamp || Date.now();
+  if (typeof window.applyStudyOSBridgeUpdates !== 'function') return;
+
+  isApplyingRemote = true;
+  let res = null;
+  try {
+    res = window.applyStudyOSBridgeUpdates(bridgeData, { fromCloud: true });
+  } finally {
+    isApplyingRemote = false;
+  }
+
+  // Nếu StudyOS tạo mới bộ đề/đề bên đó, đẩy nhẹ hsg_exam_sets 1 lần (giữ nguyên updatedAt)
+  if (res && res.createdFromStudyOS && currentUser && db && typeof window.getSyncState === 'function') {
+    try {
+      const state = window.getSyncState();
+      const meta = { updatedAt: incomingStamp || Date.now(), clientId: CLIENT_ID };
+      const cleaned = await cleanExamSetsForCloud(state.examSets);
+      const packed = packExamSetsChunks(cleaned.items, meta, MAX_DOC_BYTES);
+      await writeChunkedSection('hsg_exam_sets', packed.chunks);
+      if (typeof window.buildExamSetsMetaPayload === 'function') {
+        const metaPayload = sanitizeForFirestore({
+          ...window.buildExamSetsMetaPayload(),
+          clientId: CLIENT_ID
+        });
+        await setDoc(getUserDocRef('hsg_exam_sets_meta'), metaPayload);
+      }
+      lastAppliedRemoteStamp.hsg_exam_sets = meta.updatedAt;
+    } catch (err) {
+      console.warn('Push StudyOS-created examSet to hsg_exam_sets warning:', err);
+    }
+  }
+}
+
 async function startCloudSync() {
   stopCloudListeners();
   clearSyncErrorDetail();
@@ -1264,13 +1320,16 @@ async function startCloudSync() {
   lastAppliedRemoteStamp.hsg_custom_problems = 0;
   lastAppliedRemoteStamp.hsg_diagrams = 0;
   lastAppliedRemoteStamp.hsg_exam_sets = 0;
+  lastAppliedRemoteStamp.studyos_hsg_sets_bridge = 0;
 
   try {
-    const [progSnap, customSnap, diagSnap, examSetsSnap] = await Promise.all([
+    const [progSnap, customSnap, diagSnap, examSetsSnap, examSetsMetaSnap, studyosBridgeSnap] = await Promise.all([
       getDoc(getUserDocRef('hsg_progress')),
       getDoc(getUserDocRef('hsg_custom_problems')),
       getDoc(getUserDocRef('hsg_diagrams')),
-      getDoc(getUserDocRef('hsg_exam_sets'))
+      getDoc(getUserDocRef('hsg_exam_sets')),
+      getDoc(getUserDocRef('hsg_exam_sets_meta')),
+      getDoc(getUserDocRef('studyos_hsg_sets_bridge'))
     ]);
 
     const hasCloudData =
@@ -1348,6 +1407,19 @@ async function startCloudSync() {
       if (sections.length > 0) {
         applyRemoteChunk(combinedRemote, { sections });
       }
+
+      // Seed hsg_exam_sets_meta nếu người dùng cũ đã có hsg_exam_sets nhưng chưa có doc cầu nối
+      if (!examSetsMetaSnap.exists() && typeof window.buildExamSetsMetaPayload === 'function') {
+        const metaPayload = sanitizeForFirestore({
+          ...window.buildExamSetsMetaPayload(),
+          clientId: CLIENT_ID
+        });
+        setDoc(getUserDocRef('hsg_exam_sets_meta'), metaPayload).catch(() => {});
+      }
+    }
+
+    if (studyosBridgeSnap.exists()) {
+      await handleRemoteStudyOSBridge(studyosBridgeSnap.data());
     }
 
     const listenDoc = (name) =>
@@ -1360,6 +1432,13 @@ async function startCloudSync() {
 
           const incomingStamp = Number(data.updatedAt) || 0;
           if (incomingStamp > 0 && incomingStamp <= lastAppliedRemoteStamp[name]) {
+            return;
+          }
+
+          if (name === 'studyos_hsg_sets_bridge') {
+            await handleRemoteStudyOSBridge(data);
+            clearSyncErrorDetail();
+            setSyncStatus('● Đã đồng bộ', 'ok');
             return;
           }
 
@@ -1405,7 +1484,8 @@ async function startCloudSync() {
       listenDoc('hsg_progress'),
       listenDoc('hsg_custom_problems'),
       listenDoc('hsg_diagrams'),
-      listenDoc('hsg_exam_sets')
+      listenDoc('hsg_exam_sets'),
+      listenDoc('studyos_hsg_sets_bridge')
     );
 
     if (initialSyncOk) {
@@ -1511,6 +1591,8 @@ window.HsgExamSetsSyncDebug = {
   sanitizeForFirestore,
   utf8ByteSize,
   normalizeSyncSections,
+  buildExamSetsMetaPayload: (...args) => window.buildExamSetsMetaPayload?.(...args),
+  applyStudyOSBridgeUpdates: (...args) => window.applyStudyOSBridgeUpdates?.(...args),
   dirtySections,
   lastAppliedRemoteStamp,
   MAX_DOC_BYTES,
