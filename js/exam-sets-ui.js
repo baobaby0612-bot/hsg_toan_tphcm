@@ -332,6 +332,18 @@ function renderExamSetsWorkspace() {
   const missingBlob = isSetMissingPdfBlob(activeSet);
   const hasPdfMeta = Boolean(activeSet.pdfMeta && activeSet.pdfMeta.blobId);
   const hasReadyPdf = hasPdfMeta && esAvailableBlobIds.has(activeSet.pdfMeta.blobId);
+  const tplMax = activeSet.scoringTemplate?.maxScore > 0 ? activeSet.scoringTemplate.maxScore : 20;
+  const tplQCount = Array.isArray(activeSet.scoringTemplate?.questions) ? activeSet.scoringTemplate.questions.length : 6;
+  const avgValueText =
+    stats.avgScore !== null
+      ? stats.hasMixedScales
+        ? `${stats.avgPct}%`
+        : `${stats.avgScore}/${stats.primaryMaxScore}`
+      : '--';
+  const avgSubText =
+    stats.hasMixedScales && stats.gradedCount > 0
+      ? `ĐTB đa thang (${stats.gradedCount} đề)`
+      : `ĐTB (${stats.gradedCount} đề)`;
 
   const progressCardHTML = `
     <section class="es-progress-card">
@@ -351,7 +363,7 @@ function renderExamSetsWorkspace() {
           ${
             activeSet.description
               ? `<p class="es-set-desc">${esEsc(activeSet.description)}</p>`
-              : `<p class="es-set-desc">Theo dõi tiến độ làm bài, điểm số /20 và ghi chú riêng cho từng đề trong bộ.</p>`
+              : `<p class="es-set-desc">Theo dõi tiến độ làm bài, điểm số (mặc định ${tplQCount} câu · thang ${tplMax}đ · ${activeSet.defaultDuration || 120}p) và ghi chú riêng cho từng đề.</p>`
           }
         </div>
 
@@ -359,10 +371,13 @@ function renderExamSetsWorkspace() {
           <button type="button" onclick="esPickRandomExam('${esEsc(activeSet.id)}')" class="btn-primary btn-sm btn-emerald" ${stats.total === 0 ? 'disabled' : ''}>
             <i class="fa-solid fa-dice"></i> Bốc ngẫu nhiên 1 đề chưa làm
           </button>
+          <button type="button" onclick="esOpenScoringTemplateModal('${esEsc(activeSet.id)}')" class="btn-ghost btn-sm accent-outline" title="Thiết lập thang điểm, số câu/phần và thời gian mặc định của bộ đề">
+            <i class="fa-solid fa-sliders"></i> Thang điểm (${tplMax}đ)
+          </button>
           ${
             hasPdfMeta || activeSet.exams.some((e) => e.type === 'pdf')
               ? `<button type="button" onclick="esTriggerEditSplit('${esEsc(activeSet.id)}')" class="btn-ghost btn-sm sky-outline" title="Chỉnh lại ranh giới trang Đề & Đáp án (giữ nguyên điểm & tiến độ)">
-                   <i class="fa-solid fa-sliders"></i> Chỉnh mốc trang
+                   <i class="fa-solid fa-scissors"></i> Chỉnh mốc trang
                  </button>`
               : ''
           }
@@ -403,9 +418,9 @@ function renderExamSetsWorkspace() {
             <strong>${stats.todo}</strong>
             <span>Chưa làm</span>
           </button>
-          <div class="es-stat-chip avg" title="Điểm trung bình các đề đã nhập điểm">
-            <strong>${stats.avgScore !== null ? `${stats.avgScore}` : '--'}</strong>
-            <span>ĐTB (${stats.gradedCount} đề)</span>
+          <div class="es-stat-chip avg" title="${stats.hasMixedScales && stats.avgPct !== null ? `ĐTB chuẩn hóa % trên ${stats.gradedCount} đề nhiều thang điểm` : 'Điểm trung bình các đề đã nhập điểm'}">
+            <strong>${avgValueText}</strong>
+            <span>${avgSubText}</span>
           </div>
         </div>
       </div>
@@ -676,6 +691,9 @@ function renderExamSetsListOnly() {
       const isSelected = esSelectedExamIds.has(ex.id);
       const isPicked = esPickedExamId === ex.id;
       const st = ex.status || 'todo';
+      const exMax = typeof window.getExamEffectiveMaxScore === 'function'
+        ? window.getExamEffectiveMaxScore(activeSet, ex)
+        : (Number(ex.maxScore) > 0 ? ex.maxScore : 20);
       const statusBadge =
         st === 'done'
           ? `<span class="badge status-badge-done"><i class="fa-solid fa-check"></i> Đã làm</span>`
@@ -683,6 +701,7 @@ function renderExamSetsListOnly() {
             ? `<span class="badge status-badge-review"><i class="fa-solid fa-rotate"></i> Xem lại</span>`
             : `<span class="badge status-badge-todo">Chưa làm</span>`;
 
+      const studyosBadgesHTML = buildStudyOSBadgesHTML(ex);
       const scoreVal = ex.score !== null && ex.score !== undefined ? ex.score : '';
       const orderStr = String(ex.order || 1).padStart(2, '0');
 
@@ -705,6 +724,7 @@ function renderExamSetsListOnly() {
                   <span class="badge ${ex.type === 'katex' ? 'badge-custom' : 'badge-tuluan'}">${esEsc(formatExamSourceSummary(ex))}</span>
                   ${ex.subtitle ? `<span class="es-exam-subtitle">${esEsc(ex.subtitle)}</span>` : ''}
                 </div>
+                ${studyosBadgesHTML ? `<div class="es-studyos-badges" style="margin-top:6px;">${studyosBadgesHTML}</div>` : ''}
               </div>
             </div>
             <div class="es-exam-top-right">
@@ -726,19 +746,23 @@ function renderExamSetsListOnly() {
             </div>
 
             <div class="es-grade-note-row">
-              <label class="es-score-box" title="Điểm đạt được trên thang 20">
+              <label class="es-score-box" title="Điểm đạt được trên thang ${exMax}">
                 <span>Điểm</span>
                 <input
                   type="number"
                   min="0"
-                  max="20"
+                  max="${exMax}"
                   step="0.25"
                   value="${esEsc(scoreVal)}"
                   placeholder="--"
                   onchange="esSaveScore('${esEsc(activeSet.id)}', '${esEsc(ex.id)}', this.value)"
                 />
-                <span class="es-score-max">/20</span>
+                <span class="es-score-max">/${exMax}</span>
               </label>
+
+              <button type="button" onclick="esOpenDetailedGradeModal('${esEsc(activeSet.id)}', '${esEsc(ex.id)}')" class="btn-ghost btn-sm es-detail-grade-btn" title="Chấm chi tiết từng câu/phần & chỉnh thang điểm đề này">
+                <i class="fa-solid fa-pen-to-square"></i> Chấm chi tiết
+              </button>
 
               <input
                 type="text"
@@ -754,9 +778,11 @@ function renderExamSetsListOnly() {
           <div class="es-exam-footer">
             <div class="es-exam-footer-info">
               ${
-                ex.score !== null && ex.score !== undefined
-                  ? `<span class="es-graded-tag"><i class="fa-solid fa-award"></i> ${ex.score}/20</span>`
-                  : `<span class="es-ungraded-tag">Chưa chấm điểm</span>`
+                ex.pending
+                  ? `<span class="es-ungraded-tag" style="color:var(--sub-ly);"><i class="fa-solid fa-hourglass-half"></i> Chờ chấm điểm (/${exMax})</span>`
+                  : ex.score !== null && ex.score !== undefined
+                    ? `<span class="es-graded-tag"><i class="fa-solid fa-award"></i> ${ex.score}/${exMax}</span>`
+                    : `<span class="es-ungraded-tag">Chưa chấm điểm (/${exMax})</span>`
               }
               <span id="es-saved-ind-${esEsc(ex.id)}" class="es-saved-ind hidden">Đã lưu</span>
             </div>
@@ -771,6 +797,9 @@ function renderExamSetsListOnly() {
               <button type="button" onclick="esExportSingleExamPdf('${esEsc(activeSet.id)}', '${esEsc(ex.id)}', 'print')" class="btn-ghost btn-sm sky-outline" title="In chỉ riêng phần Đề">
                 <i class="fa-solid fa-print"></i> In Đề
               </button>
+              <button type="button" onclick="esOpenOnStudyOS('${esEsc(activeSet.id)}', '${esEsc(ex.id)}', 'detail')" class="btn-ghost btn-sm es-open-sos-btn" title="Mở đề này trực tiếp trên StudyOS 2027">
+                <i class="fa-solid fa-arrow-up-right-from-square"></i> Mở trên StudyOS
+              </button>
               <button type="button" onclick="esConfirmDeleteExam('${esEsc(activeSet.id)}', '${esEsc(ex.id)}')" class="btn-danger" title="Xóa đề này">
                 <i class="fa-solid fa-trash-can"></i>
               </button>
@@ -780,6 +809,50 @@ function renderExamSetsListOnly() {
       `;
     })
     .join('');
+}
+
+function esFormatDurationShort(sec = 0) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  if (s <= 0) return '0p';
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (h > 0 && m > 0) return `${h}g${m}p`;
+  if (h > 0) return `${h}g`;
+  if (m > 0) return `${m}p`;
+  return `${s}s`;
+}
+
+function esFormatShortDateTime(dtStr) {
+  const raw = String(dtStr || '').trim();
+  if (!raw) return '';
+  const [datePart, timePart] = raw.split('T');
+  const dBits = (datePart || '').split('-');
+  if (dBits.length === 3) {
+    const shortD = `${dBits[2]}/${dBits[1]}`;
+    return timePart ? `${shortD} ${timePart.slice(0, 5)}` : shortD;
+  }
+  return raw.slice(0, 16);
+}
+
+function buildStudyOSBadgesHTML(ex) {
+  if (!ex) return '';
+  const stStats = ex.studyosStats || null;
+  const badges = [];
+  if (ex.pending || stStats?.pending) {
+    badges.push(`<span class="es-sos-badge is-pending" title="Đang chờ chấm điểm"><i class="fa-solid fa-hourglass-half"></i> Chờ chấm</span>`);
+  }
+  if (stStats && stStats.focusSeconds > 0) {
+    badges.push(`<span class="es-sos-badge is-focus" title="Tổng thời gian Focus / Thi thử bên StudyOS"><i class="fa-solid fa-bullseye"></i> Focus ${esEsc(esFormatDurationShort(stStats.focusSeconds))}</span>`);
+  }
+  const reasonsCount = stStats ? (Number(stStats.reasonsCount) || (Array.isArray(stStats.reasons) ? stStats.reasons.length : 0)) : 0;
+  if (reasonsCount > 0) {
+    const reasonTip = Array.isArray(stStats.reasons) && stStats.reasons.length ? stStats.reasons.join(', ') : `${reasonsCount} nguyên nhân mất điểm`;
+    badges.push(`<span class="es-sos-badge is-error" title="${esEsc(reasonTip)}"><i class="fa-solid fa-triangle-exclamation"></i> ${reasonsCount} lỗi</span>`);
+  }
+  if (stStats && stStats.nextScheduledAt) {
+    badges.push(`<span class="es-sos-badge is-sched" title="Đã xếp lịch làm bài trên StudyOS"><i class="fa-regular fa-calendar-check"></i> Lịch ${esEsc(esFormatShortDateTime(stStats.nextScheduledAt))}</span>`);
+  }
+  return badges.join('');
 }
 
 // ================= UI INTERACTION HANDLERS =================
@@ -1420,7 +1493,8 @@ function esSyncViewerTimerPill() {
   }
 }
 
-function esUpdateViewerPracticeBar(exam) {
+function esUpdateViewerPracticeBar(exam, set = null) {
+  const ctxSet = set || esGetViewerContext().set;
   const st = (exam && exam.status) || 'todo';
   ['todo', 'review', 'done'].forEach((key) => {
     const btn = document.getElementById(`es-viewer-status-${key}`);
@@ -1428,14 +1502,34 @@ function esUpdateViewerPracticeBar(exam) {
     btn.className = `status-pill-btn ${st === key ? `active-${key}` : ''}`;
   });
 
+  const exMax = typeof window.getExamEffectiveMaxScore === 'function'
+    ? window.getExamEffectiveMaxScore(ctxSet, exam)
+    : (Number(exam?.maxScore) > 0 ? exam.maxScore : 20);
+
+  const scoreBox = document.getElementById('es-viewer-score-box');
+  if (scoreBox) scoreBox.title = `Điểm đạt được trên thang ${exMax}`;
+
+  const scoreMaxEl = document.getElementById('es-viewer-score-max');
+  if (scoreMaxEl) scoreMaxEl.textContent = `/${exMax}`;
+
   const scoreInput = document.getElementById('es-viewer-score-input');
-  if (scoreInput && document.activeElement !== scoreInput) {
-    scoreInput.value = exam && exam.score !== null && exam.score !== undefined ? exam.score : '';
+  if (scoreInput) {
+    scoreInput.max = String(exMax);
+    if (document.activeElement !== scoreInput) {
+      scoreInput.value = exam && exam.score !== null && exam.score !== undefined ? exam.score : '';
+    }
   }
 
   const noteInput = document.getElementById('es-viewer-note-input');
   if (noteInput && document.activeElement !== noteInput) {
     noteInput.value = (exam && exam.note) || '';
+  }
+
+  const badgesEl = document.getElementById('es-viewer-studyos-badges');
+  if (badgesEl) {
+    const badgesHTML = buildStudyOSBadgesHTML(exam);
+    badgesEl.innerHTML = badgesHTML;
+    badgesEl.classList.toggle('hidden', !badgesHTML);
   }
 }
 
@@ -1453,7 +1547,7 @@ function esUpdateViewerZoomUI() {
   }
 }
 
-async function openExamSetViewer(setId, examId) {
+async function openExamSetViewer(setId, examId, initialTab = 'exam') {
   const modal = document.getElementById('exam-set-viewer-modal');
   if (!modal) return;
 
@@ -1463,7 +1557,7 @@ async function openExamSetViewer(setId, examId) {
 
   esViewerState.setId = setId;
   esViewerState.examId = examId;
-  esViewerState.activeTab = 'exam';
+  esViewerState.activeTab = initialTab === 'answer' ? 'answer' : 'exam';
   esViewerState.fitWidth = true;
   esViewerState.zoomScale = 1.0;
 
@@ -1484,7 +1578,7 @@ async function openExamSetViewer(setId, examId) {
   if (savedBadge) savedBadge.classList.add('hidden');
 
   esSyncViewerTimerPill();
-  esUpdateViewerPracticeBar(exam);
+  esUpdateViewerPracticeBar(exam, set);
   modal.classList.remove('hidden');
 
   await renderActiveViewerContent();
@@ -1718,7 +1812,7 @@ function esViewerSetStatus(status) {
     window.setExamItemStatus(set.id, exam.id, status);
   }
   const updated = esGetViewerContext();
-  esUpdateViewerPracticeBar(updated.exam);
+  esUpdateViewerPracticeBar(updated.exam, updated.set);
   renderExamSetsWorkspace();
 }
 
@@ -1728,6 +1822,8 @@ function esViewerSaveScore(val) {
   if (typeof window.setExamItemScoreAndNote === 'function') {
     window.setExamItemScoreAndNote(set.id, exam.id, val, undefined);
   }
+  const updated = esGetViewerContext();
+  if (updated.exam) esUpdateViewerPracticeBar(updated.exam, updated.set);
   const ind = document.getElementById('es-viewer-saved-ind');
   if (ind) {
     ind.textContent = 'Đã lưu';
@@ -1770,7 +1866,590 @@ function esViewerFlushNote(val) {
   renderExamSetsListOnly();
 }
 
-// ================= ISOLATED STUDYOS 2027 BRIDGE (NO MOCK EXAM / BANK SIDE EFFECTS) =================
+function esViewerOpenDetailedGrade() {
+  if (!esViewerState.setId || !esViewerState.examId) return;
+  esOpenDetailedGradeModal(esViewerState.setId, esViewerState.examId);
+}
+
+function esViewerOpenOnStudyOS() {
+  if (!esViewerState.setId || !esViewerState.examId) return;
+  esOpenOnStudyOS(esViewerState.setId, esViewerState.examId, 'detail');
+}
+
+// ================= SCORING TEMPLATE MODAL (#es-scoring-template-modal) =================
+let esTplDraft = {
+  setId: null,
+  presetKey: 'hsg_tphcm_6',
+  duration: 120,
+  questions: []
+};
+
+function esOpenScoringTemplateModal(setId) {
+  const sets = typeof window.getVisibleExamSets === 'function' ? window.getVisibleExamSets() : [];
+  const set = sets.find((s) => s.id === setId);
+  if (!set) return;
+
+  const modal = document.getElementById('es-scoring-template-modal');
+  if (!modal) return;
+
+  const tpl = typeof window.normalizeScoringTemplate === 'function'
+    ? window.normalizeScoringTemplate(set.scoringTemplate)
+    : { presetKey: 'hsg_tphcm_6', maxScore: 20, questions: [] };
+
+  esTplDraft = {
+    setId: set.id,
+    presetKey: tpl.presetKey || 'custom',
+    duration: Math.max(5, Math.round(Number(set.defaultDuration) || 120)),
+    questions: (tpl.questions || []).map((q, idx) => ({
+      num: idx + 1,
+      label: q.label || `Câu ${idx + 1}`,
+      max: Number(q.max) || 1
+    }))
+  };
+
+  const subEl = document.getElementById('es-tpl-subtitle');
+  if (subEl) subEl.textContent = `Bộ đề: ${set.name} (đồng bộ 2 chiều sang StudyOS)`;
+
+  const presetSel = document.getElementById('es-tpl-preset');
+  const presetsObj = window.HSG_SCORING_PRESETS || {};
+  if (presetSel) {
+    presetSel.innerHTML =
+      Object.values(presetsObj)
+        .map((p) => `<option value="${esEsc(p.key)}" ${esTplDraft.presetKey === p.key ? 'selected' : ''}>${esEsc(p.label)}</option>`)
+        .join('') +
+      `<option value="custom" ${!presetsObj[esTplDraft.presetKey] ? 'selected' : ''}>Tùy chỉnh cấu trúc</option>`;
+  }
+
+  const durInp = document.getElementById('es-tpl-duration');
+  if (durInp) durInp.value = String(esTplDraft.duration);
+
+  const applyCb = document.getElementById('es-tpl-apply-unstarted');
+  if (applyCb) applyCb.checked = true;
+
+  esRenderScoringTemplateRows();
+  modal.classList.remove('hidden');
+}
+
+function esCloseScoringTemplateModal() {
+  document.getElementById('es-scoring-template-modal')?.classList.add('hidden');
+}
+
+function esRenderScoringTemplateRows() {
+  const listEl = document.getElementById('es-tpl-questions-list');
+  if (!listEl) return;
+
+  listEl.innerHTML = esTplDraft.questions
+    .map((q, idx) => `
+      <div class="es-scoring-row" data-tpl-idx="${idx}">
+        <input
+          type="text"
+          class="es-tpl-q-label"
+          value="${esEsc(q.label)}"
+          placeholder="Câu ${idx + 1}"
+          oninput="esOnScoringTemplateRowChange()"
+        />
+        <input
+          type="number"
+          class="es-tpl-q-max"
+          step="0.25"
+          min="0.25"
+          max="100"
+          value="${esEsc(q.max)}"
+          title="Điểm tối đa"
+          oninput="esOnScoringTemplateRowChange()"
+        />
+        <button
+          type="button"
+          class="btn-danger btn-sm"
+          onclick="esRemoveScoringTemplateRow(${idx})"
+          ${esTplDraft.questions.length <= 1 ? 'disabled' : ''}
+          title="Xóa câu/phần này"
+        >✕</button>
+      </div>
+    `)
+    .join('');
+
+  esUpdateScoringTemplateSummary();
+}
+
+function esSyncScoringTemplateDraftFromDom() {
+  const listEl = document.getElementById('es-tpl-questions-list');
+  if (!listEl) return;
+  const rows = Array.from(listEl.querySelectorAll('.es-scoring-row'));
+  if (!rows.length) return;
+  esTplDraft.questions = rows.map((row, idx) => {
+    const label = (row.querySelector('.es-tpl-q-label')?.value || '').trim() || `Câu ${idx + 1}`;
+    const rawMax = Number(row.querySelector('.es-tpl-q-max')?.value);
+    const max = Number.isFinite(rawMax) && rawMax > 0 ? Math.round(Math.min(100, Math.max(0.25, rawMax)) * 100) / 100 : 1;
+    return { num: idx + 1, label, max };
+  });
+}
+
+function esUpdateScoringTemplateSummary() {
+  const totalMax = Math.round(esTplDraft.questions.reduce((s, q) => s + (Number(q.max) || 0), 0) * 100) / 100;
+  const pill = document.getElementById('es-tpl-summary-pill');
+  if (pill) {
+    pill.textContent = `${esTplDraft.questions.length} câu/phần · Thang ${totalMax}đ`;
+  }
+}
+
+function esOnScoringTemplatePresetChange(presetKey) {
+  const presetsObj = window.HSG_SCORING_PRESETS || {};
+  if (presetsObj[presetKey]) {
+    esTplDraft.presetKey = presetKey;
+    esTplDraft.questions = presetsObj[presetKey].questions.map((q, idx) => ({
+      num: idx + 1,
+      label: q.label || `Câu ${idx + 1}`,
+      max: Number(q.max) || 1
+    }));
+    esRenderScoringTemplateRows();
+  } else {
+    esTplDraft.presetKey = 'custom';
+  }
+}
+
+function esAddScoringTemplateRow() {
+  esSyncScoringTemplateDraftFromDom();
+  const nextNum = esTplDraft.questions.length + 1;
+  esTplDraft.presetKey = 'custom';
+  esTplDraft.questions.push({ num: nextNum, label: `Câu ${nextNum}`, max: 3 });
+  const presetSel = document.getElementById('es-tpl-preset');
+  if (presetSel) presetSel.value = 'custom';
+  esRenderScoringTemplateRows();
+}
+
+function esRemoveScoringTemplateRow(idx) {
+  esSyncScoringTemplateDraftFromDom();
+  if (esTplDraft.questions.length <= 1) return;
+  esTplDraft.questions.splice(idx, 1);
+  esTplDraft.presetKey = 'custom';
+  const presetSel = document.getElementById('es-tpl-preset');
+  if (presetSel) presetSel.value = 'custom';
+  esRenderScoringTemplateRows();
+}
+
+function esOnScoringTemplateRowChange() {
+  esSyncScoringTemplateDraftFromDom();
+  esTplDraft.presetKey = 'custom';
+  const presetSel = document.getElementById('es-tpl-preset');
+  if (presetSel && presetSel.value !== 'custom') presetSel.value = 'custom';
+  esUpdateScoringTemplateSummary();
+}
+
+function esSaveScoringTemplateModal() {
+  if (!esTplDraft.setId) return;
+  esSyncScoringTemplateDraftFromDom();
+
+  const durRaw = parseInt(document.getElementById('es-tpl-duration')?.value || '120', 10);
+  const defaultDuration = Number.isFinite(durRaw) && durRaw >= 1 ? Math.min(360, durRaw) : 120;
+  const applyUnstarted = Boolean(document.getElementById('es-tpl-apply-unstarted')?.checked);
+
+  const presetSel = document.getElementById('es-tpl-preset');
+  const presetKey = presetSel ? presetSel.value : esTplDraft.presetKey;
+  const tplPayload = typeof window.normalizeScoringTemplate === 'function'
+    ? window.normalizeScoringTemplate({ presetKey, questions: esTplDraft.questions })
+    : { presetKey, questions: esTplDraft.questions };
+
+  if (typeof window.setExamSetScoringTemplate === 'function') {
+    window.setExamSetScoringTemplate(esTplDraft.setId, tplPayload, applyUnstarted, defaultDuration);
+  }
+
+  esCloseScoringTemplateModal();
+  renderExamSetsWorkspace();
+
+  if (esViewerState.setId === esTplDraft.setId && esViewerState.examId) {
+    const ctx = esGetViewerContext();
+    if (ctx.exam) esUpdateViewerPracticeBar(ctx.exam, ctx.set);
+  }
+  esNotify(`Đã cập nhật thang điểm Bộ đề (${tplPayload.maxScore}đ · ${defaultDuration}p)!`, 'success');
+}
+
+// ================= DETAILED QUESTION GRADING MODAL (#es-detailed-grade-modal) =================
+let esDgDraft = {
+  setId: null,
+  examId: null,
+  presetKey: 'hsg_tphcm_6',
+  questions: []
+};
+
+function esDistributeScoreToTemplate(totalScore, questions, comment = '') {
+  const qs = Array.isArray(questions) && questions.length
+    ? questions
+    : (window.HSG_SCORING_PRESETS?.hsg_tphcm_6?.questions || [4, 4, 3, 3, 3, 3].map((m, i) => ({ num: i + 1, label: `Câu ${i + 1}`, max: m })));
+  const totalMax = qs.reduce((s, q) => s + (Number(q.max) || 0), 0) || 20;
+  const clamped = Math.min(totalMax, Math.max(0, Number(totalScore) || 0));
+  let remaining = Math.round(clamped * 100) / 100;
+
+  return qs.map((q, idx) => {
+    const mx = Number(q.max) || 1;
+    let sc;
+    if (idx === qs.length - 1) {
+      sc = Math.round(Math.min(mx, Math.max(0, remaining)) * 100) / 100;
+    } else {
+      sc = Math.round(Math.min(mx, Math.max(0, (clamped * mx) / totalMax)) * 100) / 100;
+    }
+    remaining = Math.round((remaining - sc) * 100) / 100;
+    return {
+      num: idx + 1,
+      label: q.label || `Câu ${idx + 1}`,
+      max: mx,
+      score: sc,
+      note: idx === 0 && comment ? comment : ''
+    };
+  });
+}
+
+function esOpenDetailedGradeModal(setId, examId) {
+  const sets = typeof window.getVisibleExamSets === 'function' ? window.getVisibleExamSets() : [];
+  const set = sets.find((s) => s.id === setId);
+  const exam = set?.exams?.find((e) => e.id === examId);
+  if (!set || !exam) {
+    esNotify('Không tìm thấy đề để chấm chi tiết.', 'warning');
+    return;
+  }
+
+  const modal = document.getElementById('es-detailed-grade-modal');
+  if (!modal) return;
+
+  const tpl = typeof window.normalizeScoringTemplate === 'function'
+    ? window.normalizeScoringTemplate(set.scoringTemplate)
+    : { presetKey: 'hsg_tphcm_6', maxScore: 20, questions: [] };
+
+  let initialQuestions;
+  let initialPresetKey = tpl.presetKey || 'custom';
+
+  if (exam.scoring && Array.isArray(exam.scoring.questions) && exam.scoring.questions.length > 0) {
+    initialPresetKey = exam.scoring.presetKey || 'custom';
+    initialQuestions = exam.scoring.questions.map((q, idx) => ({
+      num: idx + 1,
+      label: q.label || `Câu ${idx + 1}`,
+      max: Number(q.max) || 1,
+      score: q.score !== null && q.score !== undefined ? Number(q.score) : null,
+      note: q.note || ''
+    }));
+  } else if (exam.score !== null && exam.score !== undefined && !exam.pending) {
+    initialQuestions = esDistributeScoreToTemplate(exam.score, tpl.questions, '');
+  } else {
+    initialQuestions = (tpl.questions || []).map((q, idx) => ({
+      num: idx + 1,
+      label: q.label || `Câu ${idx + 1}`,
+      max: Number(q.max) || 1,
+      score: null,
+      note: ''
+    }));
+  }
+
+  esDgDraft = {
+    setId: set.id,
+    examId: exam.id,
+    presetKey: initialPresetKey,
+    questions: initialQuestions
+  };
+
+  const subEl = document.getElementById('es-dg-subtitle');
+  if (subEl) subEl.textContent = `${set.name} · ${exam.title}`;
+
+  const presetSel = document.getElementById('es-dg-preset');
+  const presetsObj = window.HSG_SCORING_PRESETS || {};
+  if (presetSel) {
+    presetSel.innerHTML =
+      Object.values(presetsObj)
+        .map((p) => `<option value="${esEsc(p.key)}" ${esDgDraft.presetKey === p.key ? 'selected' : ''}>${esEsc(p.label)}</option>`)
+        .join('') +
+      `<option value="custom" ${!presetsObj[esDgDraft.presetKey] ? 'selected' : ''}>Tùy chỉnh câu/phần</option>`;
+  }
+
+  const durEl = document.getElementById('es-dg-duration');
+  if (durEl) durEl.value = String(exam.duration || set.defaultDuration || 120);
+
+  const statusEl = document.getElementById('es-dg-status');
+  if (statusEl) statusEl.value = exam.status || 'todo';
+
+  const pendingEl = document.getElementById('es-dg-pending');
+  if (pendingEl) pendingEl.checked = Boolean(exam.pending);
+
+  const noteEl = document.getElementById('es-dg-note');
+  if (noteEl) noteEl.value = exam.note || '';
+
+  esRenderDetailedGradeRows();
+  esToggleDetailedGradePendingUI();
+  modal.classList.remove('hidden');
+}
+
+function esCloseDetailedGradeModal() {
+  document.getElementById('es-detailed-grade-modal')?.classList.add('hidden');
+}
+
+function esRenderDetailedGradeRows() {
+  const listEl = document.getElementById('es-dg-questions-list');
+  if (!listEl) return;
+
+  listEl.innerHTML = esDgDraft.questions
+    .map((q, idx) => {
+      const scoreVal = q.score !== null && q.score !== undefined ? q.score : '';
+      return `
+        <div class="es-dg-q-row" data-dg-idx="${idx}">
+          <input
+            type="text"
+            class="es-dg-q-label"
+            value="${esEsc(q.label)}"
+            placeholder="Câu ${idx + 1}"
+            oninput="esOnDetailedGradeRowChange(${idx}, 'label')"
+          />
+          <div class="es-dg-score-pair">
+            <input
+              type="number"
+              class="es-dg-score-inp"
+              step="0.25"
+              min="0"
+              max="${esEsc(q.max)}"
+              value="${esEsc(scoreVal)}"
+              placeholder="--"
+              title="Điểm đạt được"
+              oninput="esOnDetailedGradeRowChange(${idx}, 'score')"
+            />
+            <span style="color:var(--text-dim);">/</span>
+            <input
+              type="number"
+              class="es-dg-max-inp"
+              step="0.25"
+              min="0.25"
+              max="100"
+              value="${esEsc(q.max)}"
+              title="Điểm tối đa câu/phần"
+              oninput="esOnDetailedGradeRowChange(${idx}, 'max')"
+            />
+          </div>
+          <input
+            type="text"
+            class="es-dg-q-note"
+            value="${esEsc(q.note || '')}"
+            placeholder="Ghi chú lỗi mất điểm ${esEsc(q.label)}..."
+            oninput="esOnDetailedGradeRowChange(${idx}, 'note')"
+          />
+          <button
+            type="button"
+            class="btn-danger btn-sm es-dg-q-del"
+            onclick="esRemoveDetailedGradeRow(${idx})"
+            ${esDgDraft.questions.length <= 1 ? 'disabled' : ''}
+            title="Xóa câu/phần"
+          >✕</button>
+        </div>
+      `;
+    })
+    .join('');
+
+  esUpdateDetailedGradeBanner();
+}
+
+function esSyncDetailedGradeFromDom() {
+  const listEl = document.getElementById('es-dg-questions-list');
+  if (!listEl) return;
+  const rows = Array.from(listEl.querySelectorAll('.es-dg-q-row'));
+  if (!rows.length) return;
+  esDgDraft.questions = rows.map((row, idx) => {
+    const label = (row.querySelector('.es-dg-q-label')?.value || '').trim() || `Câu ${idx + 1}`;
+    const rawMax = Number(row.querySelector('.es-dg-max-inp')?.value);
+    const max = Number.isFinite(rawMax) && rawMax > 0 ? Math.round(Math.min(100, Math.max(0.25, rawMax)) * 100) / 100 : 1;
+
+    const scoreInp = row.querySelector('.es-dg-score-inp');
+    const rawScoreStr = (scoreInp?.value || '').trim().replace(',', '.');
+    let score = null;
+    if (rawScoreStr !== '' && Number.isFinite(Number(rawScoreStr))) {
+      score = Math.round(Math.min(max, Math.max(0, Number(rawScoreStr))) * 100) / 100;
+      if (scoreInp && Number(rawScoreStr) > max) {
+        scoreInp.value = String(score);
+      }
+    }
+    if (scoreInp) scoreInp.max = String(max);
+
+    const note = (row.querySelector('.es-dg-q-note')?.value || '').trim();
+    return { num: idx + 1, label, max, score, note };
+  });
+}
+
+function esOnDetailedGradeRowChange(idx, field) {
+  const listEl = document.getElementById('es-dg-questions-list');
+  if (!listEl) return;
+  const row = listEl.querySelector(`.es-dg-q-row[data-dg-idx="${idx}"]`);
+  if (!row || !esDgDraft.questions[idx]) return;
+
+  const q = esDgDraft.questions[idx];
+  if (field === 'label') {
+    q.label = (row.querySelector('.es-dg-q-label')?.value || '').trim() || `Câu ${idx + 1}`;
+  } else if (field === 'note') {
+    q.note = (row.querySelector('.es-dg-q-note')?.value || '').trim();
+  } else if (field === 'max') {
+    const rawMax = Number(row.querySelector('.es-dg-max-inp')?.value);
+    const newMax = Number.isFinite(rawMax) && rawMax > 0 ? Math.round(Math.min(100, Math.max(0.25, rawMax)) * 100) / 100 : q.max;
+    q.max = newMax;
+    const scoreInp = row.querySelector('.es-dg-score-inp');
+    if (scoreInp) {
+      scoreInp.max = String(newMax);
+      if (q.score !== null && q.score > newMax) {
+        q.score = newMax;
+        scoreInp.value = String(newMax);
+      }
+    }
+    esDgDraft.presetKey = 'custom';
+    const presetSel = document.getElementById('es-dg-preset');
+    if (presetSel) presetSel.value = 'custom';
+  } else if (field === 'score') {
+    const scoreInp = row.querySelector('.es-dg-score-inp');
+    const rawStr = (scoreInp?.value || '').trim().replace(',', '.');
+    if (rawStr === '' || !Number.isFinite(Number(rawStr))) {
+      q.score = null;
+    } else {
+      const clamped = Math.round(Math.min(q.max, Math.max(0, Number(rawStr))) * 100) / 100;
+      q.score = clamped;
+      if (Number(rawStr) > q.max && scoreInp) {
+        scoreInp.value = String(clamped);
+      }
+    }
+  }
+
+  esUpdateDetailedGradeBanner();
+}
+
+function esUpdateDetailedGradeBanner() {
+  const isPending = Boolean(document.getElementById('es-dg-pending')?.checked);
+  const maxScore = Math.round(esDgDraft.questions.reduce((s, q) => s + (Number(q.max) || 0), 0) * 100) / 100;
+  const hasAny = esDgDraft.questions.some((q) => typeof q.score === 'number' && Number.isFinite(q.score));
+  const totalScore = hasAny
+    ? Math.round(esDgDraft.questions.reduce((s, q) => s + (typeof q.score === 'number' ? q.score : 0), 0) * 100) / 100
+    : null;
+
+  const disp = document.getElementById('es-dg-total-display');
+  if (!disp) return;
+  if (isPending) {
+    disp.textContent = `Chờ chấm · /${maxScore}đ`;
+  } else if (totalScore === null) {
+    disp.textContent = `-- / ${maxScore}đ`;
+  } else {
+    const pct = maxScore > 0 ? Math.round((totalScore / maxScore) * 100) : 0;
+    disp.textContent = `${totalScore} / ${maxScore}đ (${pct}%)`;
+  }
+}
+
+function esToggleDetailedGradePendingUI() {
+  const isPending = Boolean(document.getElementById('es-dg-pending')?.checked);
+  const wrap = document.getElementById('es-dg-questions-wrap');
+  if (wrap) wrap.classList.toggle('is-disabled', isPending);
+  const statusEl = document.getElementById('es-dg-status');
+  if (statusEl && isPending && statusEl.value === 'todo') {
+    statusEl.value = 'review';
+  }
+  esUpdateDetailedGradeBanner();
+}
+
+function esOnDetailedGradePresetChange(presetKey) {
+  esSyncDetailedGradeFromDom();
+  const presetsObj = window.HSG_SCORING_PRESETS || {};
+  if (!presetsObj[presetKey]) {
+    esDgDraft.presetKey = 'custom';
+    return;
+  }
+  esDgDraft.presetKey = presetKey;
+  const prevQs = esDgDraft.questions;
+  esDgDraft.questions = presetsObj[presetKey].questions.map((q, idx) => {
+    const prev = prevQs[idx];
+    const max = Number(q.max) || 1;
+    const score = prev && typeof prev.score === 'number' ? Math.min(max, prev.score) : null;
+    return {
+      num: idx + 1,
+      label: q.label || `Câu ${idx + 1}`,
+      max,
+      score,
+      note: prev?.note || ''
+    };
+  });
+  esRenderDetailedGradeRows();
+}
+
+function esAddDetailedGradeRow() {
+  esSyncDetailedGradeFromDom();
+  const nextNum = esDgDraft.questions.length + 1;
+  esDgDraft.presetKey = 'custom';
+  esDgDraft.questions.push({ num: nextNum, label: `Câu ${nextNum}`, max: 3, score: null, note: '' });
+  const presetSel = document.getElementById('es-dg-preset');
+  if (presetSel) presetSel.value = 'custom';
+  esRenderDetailedGradeRows();
+}
+
+function esRemoveDetailedGradeRow(idx) {
+  esSyncDetailedGradeFromDom();
+  if (esDgDraft.questions.length <= 1) return;
+  esDgDraft.questions.splice(idx, 1);
+  esDgDraft.presetKey = 'custom';
+  const presetSel = document.getElementById('es-dg-preset');
+  if (presetSel) presetSel.value = 'custom';
+  esRenderDetailedGradeRows();
+}
+
+function esSaveDetailedGradeModal() {
+  if (!esDgDraft.setId || !esDgDraft.examId) return;
+  esSyncDetailedGradeFromDom();
+
+  const pending = Boolean(document.getElementById('es-dg-pending')?.checked);
+  const durRaw = parseInt(document.getElementById('es-dg-duration')?.value || '120', 10);
+  const duration = Number.isFinite(durRaw) && durRaw >= 1 ? Math.min(360, durRaw) : 120;
+  const note = (document.getElementById('es-dg-note')?.value || '').trim();
+  const statusSel = document.getElementById('es-dg-status');
+
+  const presetSel = document.getElementById('es-dg-preset');
+  const presetKey = presetSel ? presetSel.value : esDgDraft.presetKey;
+  const maxScore = Math.round(esDgDraft.questions.reduce((s, q) => s + (Number(q.max) || 0), 0) * 100) / 100;
+  const hasAnyScore = !pending && esDgDraft.questions.some((q) => typeof q.score === 'number' && Number.isFinite(q.score));
+  const totalScore = hasAnyScore
+    ? Math.round(esDgDraft.questions.reduce((s, q) => s + (typeof q.score === 'number' ? q.score : 0), 0) * 100) / 100
+    : null;
+
+  let status = statusSel ? statusSel.value : 'todo';
+  if (pending && status === 'todo') status = 'review';
+  if (!pending && totalScore !== null && status === 'todo') status = 'done';
+
+  const scoringPayload = {
+    mode: 'hsg',
+    presetKey,
+    maxScore,
+    totalScore,
+    questions: esDgDraft.questions.map((q, idx) => ({
+      num: idx + 1,
+      label: q.label || `Câu ${idx + 1}`,
+      max: Number(q.max) || 1,
+      score: pending ? null : q.score,
+      note: q.note || ''
+    }))
+  };
+
+  if (typeof window.setExamItemDetailedScoring === 'function') {
+    window.setExamItemDetailedScoring(esDgDraft.setId, esDgDraft.examId, {
+      pending,
+      scoring: scoringPayload,
+      maxScore,
+      score: pending ? null : totalScore,
+      note,
+      status,
+      duration
+    });
+  }
+
+  esCloseDetailedGradeModal();
+  renderExamSetsWorkspace();
+
+  if (esViewerState.setId === esDgDraft.setId && esViewerState.examId === esDgDraft.examId) {
+    const ctx = esGetViewerContext();
+    if (ctx.exam) esUpdateViewerPracticeBar(ctx.exam, ctx.set);
+  }
+  esNotify(
+    pending
+      ? 'Đã đánh dấu Chờ chấm & đồng bộ sang StudyOS!'
+      : `Đã lưu điểm chi tiết (${totalScore !== null ? `${totalScore}/${maxScore}đ` : `thang ${maxScore}đ`})!`,
+    'success'
+  );
+}
+
+// ================= ISOLATED STUDYOS 2027 BRIDGE & DEEP-LINK =================
 function esGetLocalISODate() {
   const d = new Date();
   const y = d.getFullYear();
@@ -1787,26 +2466,19 @@ function esEncodeStudyOSUrlPayload(obj) {
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-function distributeScoreToSixSlots(totalScore, comment = '') {
-  const maxes = [4, 4, 3, 3, 3, 3];
-  const clamped = Math.min(20, Math.max(0, Number(totalScore) || 0));
-  let remaining = Math.round(clamped * 100) / 100;
-
-  return maxes.map((mx, idx) => {
-    let sc;
-    if (idx === maxes.length - 1) {
-      sc = Math.round(Math.min(mx, Math.max(0, remaining)) * 100) / 100;
-    } else {
-      sc = Math.round(Math.min(mx, Math.max(0, (clamped * mx) / 20)) * 100) / 100;
-    }
-    remaining = Math.round((remaining - sc) * 100) / 100;
-    return {
-      num: idx + 1,
-      max: mx,
-      score: sc,
-      note: idx === 0 && comment ? comment : ''
-    };
-  });
+function esOpenOnStudyOS(setId, examId = '', action = 'detail') {
+  if (!setId) return;
+  if (typeof window.writeExamSetsMetaLocalMirror === 'function') {
+    window.writeExamSetsMetaLocalMirror();
+  }
+  const baseRaw = window.STUDYOS_TARGET_URL || 'https://baobaby0612-bot.github.io/studyos-2027/';
+  const base = baseRaw.split('?')[0];
+  const params = new URLSearchParams();
+  params.set('openHsgSet', String(setId));
+  if (examId) params.set('openHsgExam', String(examId));
+  if (action) params.set('action', String(action));
+  const destUrl = `${base}?${params.toString()}`;
+  window.open(destUrl, '_blank', 'noopener,noreferrer');
 }
 
 function ensureEsSendStudyOSModal() {
@@ -1821,7 +2493,7 @@ function ensureEsSendStudyOSModal() {
       <div class="modal-header">
         <div>
           <h3><i class="fa-solid fa-paper-plane text-sky-400 mr-1"></i>Gửi kết quả đề sang StudyOS 2027</h3>
-          <p class="modal-subtitle">Đồng bộ kết quả từ Kho Bộ Đề Riêng sang Bảng luyện đề StudyOS (không ảnh hưởng Ngân hàng 6 chuyên đề)</p>
+          <p class="modal-subtitle">Đồng bộ kết quả từ Kho Bộ Đề Riêng sang Bảng luyện đề StudyOS (gắn đúng node Bộ đề, không trùng)</p>
         </div>
         <button type="button" onclick="esCloseSendToStudyOSModal()" class="btn-icon" aria-label="Đóng">
           <i class="fa-solid fa-xmark"></i>
@@ -1834,7 +2506,7 @@ function ensureEsSendStudyOSModal() {
         <div class="es-form-grid">
           <label class="es-field">
             <span>Tên đề thi *</span>
-            <input type="text" id="es-sos-name" placeholder="Bộ 30 Đề HSG Toán 12 - Đề số 01" />
+            <input type="text" id="es-sos-name" placeholder="Bộ 30 Đề HSG Toán 12 — Đề số 01" />
           </label>
 
           <div class="es-form-row-2">
@@ -1844,7 +2516,7 @@ function ensureEsSendStudyOSModal() {
             </label>
             <label class="es-field">
               <span>Thời gian làm (phút)</span>
-              <input type="number" id="es-sos-duration" min="1" max="300" value="120" />
+              <input type="number" id="es-sos-duration" min="1" max="360" value="120" />
             </label>
           </div>
 
@@ -1856,12 +2528,12 @@ function ensureEsSendStudyOSModal() {
           </div>
 
           <div id="es-sos-score-wrap" class="es-field">
-            <span>Điểm tổng đạt được (/ 20) *</span>
+            <span id="es-sos-score-label">Điểm tổng đạt được (/ 20) *</span>
             <input type="number" id="es-sos-score" min="0" max="20" step="0.25" placeholder="VD: 17.5" />
           </div>
 
           <div id="es-sos-est-wrap" class="es-field hidden">
-            <span>Tự ước lượng (không bắt buộc, / 20)</span>
+            <span id="es-sos-est-label">Tự ước lượng (không bắt buộc, / 20)</span>
             <input type="number" id="es-sos-est" min="0" max="20" step="0.25" placeholder="VD: 16.5" />
           </div>
 
@@ -1894,6 +2566,13 @@ function esToggleStudyOSPendingUI() {
   document.getElementById('es-sos-est-wrap')?.classList.toggle('hidden', !isPending);
 }
 
+function esGetTargetSetAndExamForStudyOS() {
+  const sets = typeof window.getVisibleExamSets === 'function' ? window.getVisibleExamSets() : [];
+  const set = sets.find((s) => s.id === esStudyOSTarget.setId) || null;
+  const exam = set?.exams?.find((e) => e.id === esStudyOSTarget.examId) || null;
+  return { set, exam };
+}
+
 function esOpenSendToStudyOSModal(setId = null, examId = null) {
   const targetSetId = setId || esViewerState.setId;
   const targetExamId = examId || esViewerState.examId;
@@ -1908,26 +2587,45 @@ function esOpenSendToStudyOSModal(setId = null, examId = null) {
   esStudyOSTarget = { setId: set.id, examId: exam.id };
   const modal = ensureEsSendStudyOSModal();
 
-  let defaultDuration = 120;
+  const exMax = typeof window.getExamEffectiveMaxScore === 'function'
+    ? window.getExamEffectiveMaxScore(set, exam)
+    : (Number(exam.maxScore) > 0 ? exam.maxScore : 20);
+  const baseDur = Number(exam.duration) || Number(set.defaultDuration) || 120;
+
+  let defaultDuration = baseDur;
   if (typeof timerSeconds === 'number' && timerSeconds >= 0 && timerSeconds < 7200) {
     defaultDuration = Math.max(1, Math.round((7200 - timerSeconds) / 60));
   }
 
-  const hasScore = exam.score !== null && exam.score !== undefined && exam.score !== '';
-  document.getElementById('es-sos-name').value = `${set.name} - ${exam.title}`;
+  const hasScore = !exam.pending && exam.score !== null && exam.score !== undefined && exam.score !== '';
+  document.getElementById('es-sos-name').value = `${set.name} — ${exam.title}`;
   document.getElementById('es-sos-date').value = esGetLocalISODate();
   document.getElementById('es-sos-duration').value = String(defaultDuration);
-  document.getElementById('es-sos-pending').checked = !hasScore;
-  document.getElementById('es-sos-score').value = hasScore ? String(exam.score) : '';
-  document.getElementById('es-sos-est').value = '';
+  document.getElementById('es-sos-pending').checked = exam.pending ? true : !hasScore;
+
+  const scoreLbl = document.getElementById('es-sos-score-label');
+  if (scoreLbl) scoreLbl.textContent = `Điểm tổng đạt được (/ ${exMax}) *`;
+  const estLbl = document.getElementById('es-sos-est-label');
+  if (estLbl) estLbl.textContent = `Tự ước lượng (không bắt buộc, / ${exMax})`;
+
+  const scoreInp = document.getElementById('es-sos-score');
+  if (scoreInp) {
+    scoreInp.max = String(exMax);
+    scoreInp.value = hasScore ? String(exam.score) : '';
+  }
+  const estInp = document.getElementById('es-sos-est');
+  if (estInp) {
+    estInp.max = String(exMax);
+    estInp.value = '';
+  }
   document.getElementById('es-sos-comment').value = exam.note || '';
 
   const signedIn = typeof window.isHsgCloudSignedIn === 'function' && window.isHsgCloudSignedIn();
   const modePill = document.getElementById('es-sos-mode-pill');
   if (modePill) {
     modePill.innerHTML = signedIn
-      ? '<i class="fa-solid fa-cloud-arrow-up"></i> <strong>Đồng bộ đám mây đang bật:</strong> Kết quả sẽ đẩy trực tiếp vào hộp thư <code>hsg_exam_inbox</code> của StudyOS 2027.'
-      : '<i class="fa-solid fa-arrow-up-right-from-square"></i> <strong>Chưa đăng nhập Google:</strong> Bấm gửi sẽ mở StudyOS 2027 kèm sẵn dữ liệu để bạn bấm Lưu.';
+      ? '<i class="fa-solid fa-cloud-arrow-up"></i> <strong>Đồng bộ đám mây đang bật:</strong> Kết quả sẽ đẩy vào hộp thư <code>hsg_exam_inbox</code> &amp; cầu nối StudyOS 2027.'
+      : '<i class="fa-solid fa-arrow-up-right-from-square"></i> <strong>Chưa đăng nhập Google:</strong> Bấm gửi sẽ mở StudyOS 2027 kèm sẵn cấu trúc đề &amp; gắn đúng node Bộ đề.';
   }
 
   esToggleStudyOSPendingUI();
@@ -1939,6 +2637,14 @@ function esCloseSendToStudyOSModal() {
 }
 
 function buildExamSetStudyOSPayload() {
+  const { set, exam } = esGetTargetSetAndExamForStudyOS();
+  const exMax = typeof window.getExamEffectiveMaxScore === 'function'
+    ? window.getExamEffectiveMaxScore(set, exam)
+    : (Number(exam?.maxScore) > 0 ? exam.maxScore : 20);
+  const tpl = typeof window.normalizeScoringTemplate === 'function'
+    ? window.normalizeScoringTemplate(set?.scoringTemplate)
+    : { presetKey: 'hsg_tphcm_6', maxScore: exMax, questions: [4, 4, 3, 3, 3, 3].map((m, i) => ({ num: i + 1, label: `Câu ${i + 1}`, max: m })) };
+
   const name = (document.getElementById('es-sos-name')?.value || '').trim() || 'Đề HSG Toán TP.HCM (Bộ đề riêng)';
   const date = (document.getElementById('es-sos-date')?.value || '').trim() || esGetLocalISODate();
   const duration = Math.max(1, Number(document.getElementById('es-sos-duration')?.value) || 120);
@@ -1949,17 +2655,44 @@ function buildExamSetStudyOSPayload() {
 
   const totalScore =
     !pending && rawScore !== '' && Number.isFinite(Number(rawScore))
-      ? Math.round(Math.min(20, Math.max(0, Number(rawScore))) * 100) / 100
+      ? Math.round(Math.min(exMax, Math.max(0, Number(rawScore))) * 100) / 100
       : null;
 
   const estimatedScore =
     pending && rawEst !== '' && Number.isFinite(Number(rawEst))
-      ? Math.round(Math.min(20, Math.max(0, Number(rawEst))) * 100) / 100
+      ? Math.round(Math.min(exMax, Math.max(0, Number(rawEst))) * 100) / 100
       : null;
 
-  const questions = pending
-    ? [4, 4, 3, 3, 3, 3].map((mx, idx) => ({ num: idx + 1, max: mx, score: mx, note: '' }))
-    : distributeScoreToSixSlots(totalScore ?? 0, comment);
+  const baseQs = (exam?.scoring?.questions && exam.scoring.questions.length > 0)
+    ? exam.scoring.questions
+    : tpl.questions;
+
+  let questions;
+  if (pending) {
+    questions = baseQs.map((q, idx) => ({
+      num: idx + 1,
+      label: q.label || `Câu ${idx + 1}`,
+      max: Number(q.max) || 1,
+      score: Number(q.max) || 1,
+      note: ''
+    }));
+  } else if (
+    exam?.scoring?.questions?.length > 0 &&
+    typeof exam.scoring.totalScore === 'number' &&
+    Math.abs(exam.scoring.totalScore - (totalScore ?? 0)) < 0.01
+  ) {
+    questions = exam.scoring.questions.map((q, idx) => ({
+      num: idx + 1,
+      label: q.label || `Câu ${idx + 1}`,
+      max: Number(q.max) || 1,
+      score: typeof q.score === 'number' ? q.score : 0,
+      note: q.note || ''
+    }));
+  } else {
+    questions = esDistributeScoreToTemplate(totalScore ?? 0, baseQs, comment);
+  }
+
+  const effectiveMax = Math.round(questions.reduce((s, q) => s + (Number(q.max) || 0), 0) * 100) / 100 || exMax;
 
   return {
     inboxId: 'hsgexp_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
@@ -1970,8 +2703,12 @@ function buildExamSetStudyOSPayload() {
     duration,
     pending,
     estimatedScore,
+    maxScore: effectiveMax,
+    presetKey: exam?.scoring?.presetKey || tpl.presetKey || 'custom',
+    scoringTemplate: tpl,
     questions,
-    topics: 'HSG Toán 12 TP.HCM (Bộ đề riêng)',
+    hsgSyncRef: set && exam ? { setId: set.id, examId: exam.id } : null,
+    topics: set?.name || 'HSG Toán 12 TP.HCM (Bộ đề riêng)',
     comment
   };
 }
@@ -1979,8 +2716,13 @@ function buildExamSetStudyOSPayload() {
 async function esSubmitExamSetToStudyOS() {
   const pending = Boolean(document.getElementById('es-sos-pending')?.checked);
   const rawScore = (document.getElementById('es-sos-score')?.value || '').trim().replace(',', '.');
+  const { set, exam } = esGetTargetSetAndExamForStudyOS();
+  const exMax = typeof window.getExamEffectiveMaxScore === 'function'
+    ? window.getExamEffectiveMaxScore(set, exam)
+    : (Number(exam?.maxScore) > 0 ? exam.maxScore : 20);
+
   if (!pending && (rawScore === '' || !Number.isFinite(Number(rawScore)))) {
-    esNotify('Vui lòng nhập điểm /20 hoặc tích "Chưa có điểm — Chờ chấm ở StudyOS".', 'warning');
+    esNotify(`Vui lòng nhập điểm /${exMax} hoặc tích "Chưa có điểm — Chờ chấm ở StudyOS".`, 'warning');
     document.getElementById('es-sos-score')?.focus();
     return;
   }
@@ -1988,16 +2730,38 @@ async function esSubmitExamSetToStudyOS() {
   const payload = buildExamSetStudyOSPayload();
   const btn = document.getElementById('es-sos-submit-btn');
 
-  // Sync score & note ONLY inside isolated examSets store (never touch problemStatus or currentMockExam)
-  if (esStudyOSTarget.setId && esStudyOSTarget.examId && typeof window.setExamItemScoreAndNote === 'function') {
-    const scoreToSave = pending ? undefined : Number(rawScore);
-    window.setExamItemScoreAndNote(esStudyOSTarget.setId, esStudyOSTarget.examId, scoreToSave, payload.comment);
+  // Sync score, pending & note ONLY inside isolated examSets store (never touch problemStatus or currentMockExam)
+  if (esStudyOSTarget.setId && esStudyOSTarget.examId) {
+    if (typeof window.setExamItemDetailedScoring === 'function') {
+      const scoreVal = pending ? null : Number(rawScore);
+      const nextScoring = pending
+        ? exam?.scoring || null
+        : {
+            mode: 'hsg',
+            presetKey: payload.presetKey,
+            maxScore: payload.maxScore,
+            totalScore: scoreVal,
+            questions: payload.questions
+          };
+      window.setExamItemDetailedScoring(esStudyOSTarget.setId, esStudyOSTarget.examId, {
+        pending,
+        scoring: nextScoring,
+        maxScore: payload.maxScore,
+        score: scoreVal,
+        note: payload.comment,
+        duration: payload.duration
+      });
+    } else if (typeof window.setExamItemScoreAndNote === 'function') {
+      const scoreToSave = pending ? undefined : Number(rawScore);
+      window.setExamItemScoreAndNote(esStudyOSTarget.setId, esStudyOSTarget.examId, scoreToSave, payload.comment);
+    }
+
     if (
       esViewerState.setId === esStudyOSTarget.setId &&
       esViewerState.examId === esStudyOSTarget.examId
     ) {
       const ctx = esGetViewerContext();
-      if (ctx.exam) esUpdateViewerPracticeBar(ctx.exam);
+      if (ctx.exam) esUpdateViewerPracticeBar(ctx.exam, ctx.set);
     }
     renderExamSetsWorkspace();
   }
@@ -2024,6 +2788,10 @@ async function esSubmitExamSetToStudyOS() {
     duration: payload.duration,
     pending: payload.pending,
     estimatedScore: payload.estimatedScore,
+    maxScore: payload.maxScore,
+    presetKey: payload.presetKey,
+    scoringTemplate: payload.scoringTemplate,
+    hsgSyncRef: payload.hsgSyncRef,
     questions: payload.questions,
     topics: payload.topics,
     comment: payload.comment
@@ -2036,6 +2804,141 @@ async function esSubmitExamSetToStudyOS() {
   esNotify('Đã mở StudyOS 2027 kèm sẵn kết quả đề thi!', 'info');
 }
 
+// ================= DEEP-LINK RECEIVER (?workspace=exam-sets&set=...&exam=...&tab=...&action=...) =================
+function cleanExamSetsDeepLinkUrl() {
+  try {
+    if (window.location.search) {
+      window.history.replaceState({}, '', window.location.pathname + (window.location.hash || ''));
+    }
+  } catch (e) {}
+}
+
+function normalizeDeepLinkParams(raw) {
+  if (!raw) return null;
+  if (typeof URLSearchParams !== 'undefined' && raw instanceof URLSearchParams) {
+    return {
+      workspace: raw.get('workspace') || '',
+      set: raw.get('set') || '',
+      exam: raw.get('exam') || '',
+      tab: raw.get('tab') === 'answer' ? 'answer' : 'exam',
+      action: raw.get('action') || 'view'
+    };
+  }
+  if (typeof raw === 'object') {
+    return {
+      workspace: String(raw.workspace || ''),
+      set: String(raw.set || ''),
+      exam: String(raw.exam || ''),
+      tab: raw.tab === 'answer' ? 'answer' : 'exam',
+      action: String(raw.action || 'view')
+    };
+  }
+  return null;
+}
+
+async function resolveExamSetsDeepLink(rawParams, opts = {}) {
+  const p = normalizeDeepLinkParams(rawParams);
+  if (!p) return false;
+  if (p.workspace !== 'exam-sets' && !p.set) return false;
+
+  switchWorkspaceMode('exam-sets');
+
+  if (!p.set) {
+    window.__pendingExamSetDeepLink = null;
+    cleanExamSetsDeepLinkUrl();
+    return true;
+  }
+
+  const sets = typeof window.getVisibleExamSets === 'function' ? window.getVisibleExamSets() : [];
+  const targetSet = sets.find((s) => s.id === p.set);
+
+  if (!targetSet) {
+    const isDeleted = (Array.isArray(window.examSets) ? window.examSets : []).some(
+      (s) => s && s.id === p.set && s.deleted
+    );
+    if (isDeleted) {
+      window.__pendingExamSetDeepLink = null;
+      cleanExamSetsDeepLinkUrl();
+      esNotify('Bộ đề từ liên kết đã bị xóa hoặc không còn tồn tại.', 'warning');
+      return true;
+    }
+
+    window.__pendingExamSetDeepLink = p;
+    if (!opts.silentPending) {
+      esNotify('Đang tải dữ liệu Bộ đề từ đám mây...', 'info');
+    }
+    return false;
+  }
+
+  esSelectSet(targetSet.id);
+
+  if (p.exam) {
+    const targetExam = Array.isArray(targetSet.exams)
+      ? targetSet.exams.find((e) => e.id === p.exam)
+      : null;
+
+    if (!targetExam) {
+      if (!opts.fromRemoteWait) {
+        window.__pendingExamSetDeepLink = p;
+        if (!opts.silentPending) {
+          esNotify('Đang đồng bộ dữ liệu đề thi...', 'info');
+        }
+        return false;
+      }
+      window.__pendingExamSetDeepLink = null;
+      cleanExamSetsDeepLinkUrl();
+      esNotify('Không tìm thấy đề tương ứng trong bộ đề.', 'warning');
+      return true;
+    }
+
+    const targetTab = p.tab === 'answer' ? 'answer' : 'exam';
+    if (p.action === 'print') {
+      if (targetExam.type !== 'katex' && typeof window.getPdfArrayBufferForSet === 'function') {
+        try {
+          const bufRes = await window.getPdfArrayBufferForSet(targetSet, targetExam);
+          if (bufRes.status !== 'ok' || !bufRes.arrayBuffer) {
+            await openExamSetViewer(targetSet.id, targetExam.id, targetTab);
+            esNotify('File PDF gốc chưa có trên máy này — hãy bấm "Gắn lại file PDF gốc (1 click)" để in!', 'warning');
+          } else {
+            await esExportSingleExamPdf(targetSet.id, targetExam.id, 'print', targetTab);
+          }
+        } catch (err) {
+          await openExamSetViewer(targetSet.id, targetExam.id, targetTab);
+        }
+      } else {
+        await esExportSingleExamPdf(targetSet.id, targetExam.id, 'print', targetTab);
+      }
+    } else {
+      await openExamSetViewer(targetSet.id, targetExam.id, targetTab);
+    }
+  }
+
+  window.__pendingExamSetDeepLink = null;
+  cleanExamSetsDeepLinkUrl();
+  return true;
+}
+
+function handleExamSetsDeepLink() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const ws = params.get('workspace') || '';
+    const setId = params.get('set') || '';
+    if (ws !== 'exam-sets' && !setId) return false;
+    resolveExamSetsDeepLink(params);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function tryResolvePendingExamSetDeepLink() {
+  if (!window.__pendingExamSetDeepLink) return false;
+  return await resolveExamSetsDeepLink(window.__pendingExamSetDeepLink, {
+    fromRemoteWait: true,
+    silentPending: true
+  });
+}
+
 let esViewerResizeTimer = null;
 
 function initExamSetsUI() {
@@ -2044,6 +2947,22 @@ function initExamSetsUI() {
   }
   updateExamSetsSidebarBadge();
   refreshExamSetsBlobAvailability(false);
+
+  const tplModal = document.getElementById('es-scoring-template-modal');
+  if (tplModal && !tplModal.dataset.boundBackdrop) {
+    tplModal.dataset.boundBackdrop = '1';
+    tplModal.addEventListener('click', (e) => {
+      if (e.target === tplModal) esCloseScoringTemplateModal();
+    });
+  }
+
+  const dgModal = document.getElementById('es-detailed-grade-modal');
+  if (dgModal && !dgModal.dataset.boundBackdrop) {
+    dgModal.dataset.boundBackdrop = '1';
+    dgModal.addEventListener('click', (e) => {
+      if (e.target === dgModal) esCloseDetailedGradeModal();
+    });
+  }
 
   if (!window.__esViewerResizeBound) {
     window.__esViewerResizeBound = true;
@@ -2060,6 +2979,9 @@ function initExamSetsUI() {
 
 // Expose globals
 window.initExamSetsUI = initExamSetsUI;
+window.handleExamSetsDeepLink = handleExamSetsDeepLink;
+window.resolveExamSetsDeepLink = resolveExamSetsDeepLink;
+window.tryResolvePendingExamSetDeepLink = tryResolvePendingExamSetDeepLink;
 window.switchWorkspaceMode = switchWorkspaceMode;
 window.renderExamSetsWorkspace = renderExamSetsWorkspace;
 window.renderExamSetsListOnly = renderExamSetsListOnly;
@@ -2111,6 +3033,24 @@ window.esViewerSetStatus = esViewerSetStatus;
 window.esViewerSaveScore = esViewerSaveScore;
 window.esViewerDebounceNote = esViewerDebounceNote;
 window.esViewerFlushNote = esViewerFlushNote;
+window.esViewerOpenDetailedGrade = esViewerOpenDetailedGrade;
+window.esViewerOpenOnStudyOS = esViewerOpenOnStudyOS;
+window.esOpenScoringTemplateModal = esOpenScoringTemplateModal;
+window.esCloseScoringTemplateModal = esCloseScoringTemplateModal;
+window.esOnScoringTemplatePresetChange = esOnScoringTemplatePresetChange;
+window.esAddScoringTemplateRow = esAddScoringTemplateRow;
+window.esRemoveScoringTemplateRow = esRemoveScoringTemplateRow;
+window.esOnScoringTemplateRowChange = esOnScoringTemplateRowChange;
+window.esSaveScoringTemplateModal = esSaveScoringTemplateModal;
+window.esOpenDetailedGradeModal = esOpenDetailedGradeModal;
+window.esCloseDetailedGradeModal = esCloseDetailedGradeModal;
+window.esOnDetailedGradePresetChange = esOnDetailedGradePresetChange;
+window.esAddDetailedGradeRow = esAddDetailedGradeRow;
+window.esRemoveDetailedGradeRow = esRemoveDetailedGradeRow;
+window.esOnDetailedGradeRowChange = esOnDetailedGradeRowChange;
+window.esToggleDetailedGradePendingUI = esToggleDetailedGradePendingUI;
+window.esSaveDetailedGradeModal = esSaveDetailedGradeModal;
+window.esOpenOnStudyOS = esOpenOnStudyOS;
 window.esOpenSendToStudyOSModal = esOpenSendToStudyOSModal;
 window.esCloseSendToStudyOSModal = esCloseSendToStudyOSModal;
 window.esToggleStudyOSPendingUI = esToggleStudyOSPendingUI;

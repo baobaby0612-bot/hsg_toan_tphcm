@@ -19,8 +19,8 @@
   <!-- Modular StudyOS 2027 Synchronized Stylesheets -->
   <link rel="stylesheet" href="css/style.css?v=6" />
   <link rel="stylesheet" href="css/exam-print.css?v=3" />
-  <link rel="stylesheet" href="css/mobile.css?v=6" />
-  <link rel="stylesheet" href="css/exam-sets.css?v=6" />
+  <link rel="stylesheet" href="css/mobile.css?v=7" />
+  <link rel="stylesheet" href="css/exam-sets.css?v=7" />
 </head>
 <body>
   <div class="app-shell">
@@ -1136,6 +1136,7 @@
       <div class="es-viewer-toolbar">
         <div class="es-viewer-toolbar-left">
           <span id="es-viewer-page-indicator" class="badge badge-tuluan">Đang xem trang Đề</span>
+          <div id="es-viewer-studyos-badges" class="es-studyos-badges hidden"></div>
           <div class="timer-pill es-viewer-timer-pill" title="Đồng bộ trực tiếp với đồng hồ 120 phút trên thanh công cụ chính">
             <i class="fa-solid fa-stopwatch"></i>
             <span id="es-viewer-timer-display" class="timer-digits">120:00</span>
@@ -1178,7 +1179,7 @@
             </button>
           </div>
 
-          <label class="es-score-box" title="Điểm đạt được trên thang 20">
+          <label id="es-viewer-score-box" class="es-score-box" title="Điểm đạt được">
             <span>Điểm</span>
             <input
               type="number"
@@ -1189,8 +1190,12 @@
               placeholder="--"
               onchange="esViewerSaveScore(this.value)"
             />
-            <span class="es-score-max">/20</span>
+            <span id="es-viewer-score-max" class="es-score-max">/20</span>
           </label>
+
+          <button type="button" id="es-viewer-detailed-grade-btn" onclick="esViewerOpenDetailedGrade()" class="btn-ghost btn-sm es-detail-grade-btn" title="Chấm chi tiết từng câu/phần & chỉnh thang điểm đề này">
+            <i class="fa-solid fa-pen-to-square"></i> Chấm chi tiết
+          </button>
         </div>
 
         <div class="es-viewer-practice-right">
@@ -1203,10 +1208,129 @@
             onblur="esViewerFlushNote(this.value)"
           />
           <span id="es-viewer-saved-ind" class="es-saved-ind hidden">Đã lưu</span>
+          <button type="button" id="es-viewer-open-studyos-btn" onclick="esViewerOpenOnStudyOS()" class="btn-ghost btn-sm es-open-sos-btn" title="Mở đề này trực tiếp trên StudyOS 2027">
+            <i class="fa-solid fa-arrow-up-right-from-square"></i> Mở trên StudyOS
+          </button>
           <button type="button" onclick="esOpenSendToStudyOSModal()" class="btn-ghost btn-sm sky-outline" title="Gửi kết quả đề này sang Bảng luyện đề StudyOS 2027">
-            <i class="fa-solid fa-paper-plane"></i> Gửi kết quả sang StudyOS 2027
+            <i class="fa-solid fa-paper-plane"></i> Gửi kết quả sang StudyOS
           </button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL 9B: SCORING TEMPLATE MODAL (PHASE 3) ================= -->
+  <div id="es-scoring-template-modal" class="modal-backdrop z-top hidden">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3><i class="fa-solid fa-sliders text-indigo-400 mr-1"></i>Thang Điểm &amp; Cấu Trúc Mặc Định Bộ Đề</h3>
+          <p id="es-tpl-subtitle" class="modal-subtitle">Thiết lập thang điểm, số câu/phần &amp; thời gian mặc định (đồng bộ 2 chiều với StudyOS)</p>
+        </div>
+        <button type="button" onclick="esCloseScoringTemplateModal()" class="btn-icon" aria-label="Đóng">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="modal-body es-scoring-modal-body">
+        <div class="es-form-row-2">
+          <label class="es-field">
+            <span>Mẫu thang điểm nhanh</span>
+            <select id="es-tpl-preset" onchange="esOnScoringTemplatePresetChange(this.value)"></select>
+          </label>
+          <label class="es-field">
+            <span>Thời gian làm mặc định (phút)</span>
+            <input type="number" id="es-tpl-duration" min="5" max="360" value="120" />
+          </label>
+        </div>
+
+        <div class="es-scoring-section-head">
+          <span id="es-tpl-summary-pill" class="badge badge-source">6 câu/phần · Thang 20đ</span>
+          <button type="button" onclick="esAddScoringTemplateRow()" class="btn-ghost btn-sm accent-outline">
+            <i class="fa-solid fa-plus"></i> Thêm câu / phần
+          </button>
+        </div>
+
+        <div id="es-tpl-questions-list" class="es-scoring-rows-list"></div>
+
+        <label class="es-duplex-toggle">
+          <input type="checkbox" id="es-tpl-apply-unstarted" checked />
+          <span>Áp dụng thang điểm &amp; thời gian mới cho các đề chưa làm / chưa chấm điểm trong bộ</span>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" onclick="esCloseScoringTemplateModal()" class="btn-ghost btn-sm">Hủy</button>
+        <button type="button" onclick="esSaveScoringTemplateModal()" class="btn-primary btn-sm btn-emerald">
+          <i class="fa-solid fa-check"></i> Lưu cấu trúc Bộ đề
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL 9C: DETAILED QUESTION GRADING MODAL (PHASE 3) ================= -->
+  <div id="es-detailed-grade-modal" class="modal-backdrop z-top hidden">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3><i class="fa-solid fa-pen-to-square text-emerald-400 mr-1"></i>Chấm Điểm Chi Tiết Từng Câu / Phần</h3>
+          <p id="es-dg-subtitle" class="modal-subtitle">Bộ đề · Đề thi</p>
+        </div>
+        <button type="button" onclick="esCloseDetailedGradeModal()" class="btn-icon" aria-label="Đóng">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="modal-body es-scoring-modal-body">
+        <div class="es-dg-top-bar">
+          <div class="es-dg-total-card">
+            <span class="es-dg-total-lbl">Tổng điểm đề</span>
+            <strong id="es-dg-total-display" class="es-dg-total-val">0 / 20đ</strong>
+          </div>
+          <div class="es-dg-controls-row">
+            <label class="es-field es-dg-inline-field">
+              <span>Mẫu cấu trúc</span>
+              <select id="es-dg-preset" onchange="esOnDetailedGradePresetChange(this.value)"></select>
+            </label>
+            <label class="es-field es-dg-dur-field">
+              <span>Thời gian (phút)</span>
+              <input type="number" id="es-dg-duration" min="1" max="360" value="120" />
+            </label>
+            <label class="es-field es-dg-status-field">
+              <span>Trạng thái</span>
+              <select id="es-dg-status">
+                <option value="done">✅ Đã làm</option>
+                <option value="review">⚠️ Xem lại</option>
+                <option value="todo">⏳ Chưa làm</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div class="es-sos-pending-bar">
+          <label class="es-sos-pending-check">
+            <input type="checkbox" id="es-dg-pending" onchange="esToggleDetailedGradePendingUI()" />
+            <span>⏳ Chưa có điểm (Chờ chấm) — Đồng bộ sang StudyOS để chấm sau</span>
+          </label>
+        </div>
+
+        <div id="es-dg-questions-wrap" class="es-dg-questions-wrap">
+          <div class="es-scoring-section-head">
+            <span class="text-xs font-semibold text-slate-300">Bảng điểm &amp; ghi chú lỗi từng câu/phần</span>
+            <button type="button" onclick="esAddDetailedGradeRow()" class="btn-ghost btn-sm accent-outline">
+              <i class="fa-solid fa-plus"></i> Thêm câu / phần
+            </button>
+          </div>
+          <div id="es-dg-questions-list" class="es-scoring-rows-list"></div>
+        </div>
+
+        <label class="es-field">
+          <span>Ghi chú chung / Kinh nghiệm rút ra</span>
+          <textarea id="es-dg-note" rows="2" placeholder="VD: Câu 4 hình phẳng thiếu trường hợp, cần xem lại cách đặt ẩn phụ..."></textarea>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" onclick="esCloseDetailedGradeModal()" class="btn-ghost btn-sm">Hủy</button>
+        <button type="button" onclick="esSaveDetailedGradeModal()" class="btn-primary btn-sm btn-emerald">
+          <i class="fa-solid fa-floppy-disk"></i> Lưu điểm chi tiết
+        </button>
       </div>
     </div>
   </div>
@@ -1365,7 +1489,7 @@
   <!-- MODULAR SCRIPTS -->
   <script src="js/data-diagrams.js?v=4"></script>
   <script src="js/data-problems.js?v=3"></script>
-  <script src="js/exam-sets-store.js?v=5"></script>
+  <script src="js/exam-sets-store.js?v=6"></script>
   <script src="js/storage.js?v=7"></script>
   <script src="js/mock-exam.js?v=6"></script>
   <script src="js/custom-exam.js?v=5"></script>
@@ -1373,8 +1497,8 @@
   <script src="js/diagrams-modal.js?v=7"></script>
   <script src="js/exam-sets-pdf.js?v=7"></script>
   <script src="js/exam-sets-katex.js?v=2"></script>
-  <script src="js/exam-sets-ui.js?v=7"></script>
-  <script src="js/app.js?v=8"></script>
+  <script src="js/exam-sets-ui.js?v=8"></script>
+  <script src="js/app.js?v=9"></script>
   <script type="module" src="js/sync.js?v=9"></script>
 </body>
 </html>

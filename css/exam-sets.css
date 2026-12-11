@@ -2016,4 +2016,240 @@ button.es-stat-chip.active {
   }
 }
 
+/* ===================== ECOSYSTEM PHASE 3: STUDYOS BADGES & FLEXIBLE SCORING MODALS ===================== */
+.es-studyos-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.es-sos-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  background: var(--bg-root);
+  color: var(--text-muted);
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.es-sos-badge.is-pending {
+  background: var(--sub-ly-bg);
+  border-color: rgba(253, 214, 99, 0.45);
+  color: var(--sub-ly);
+}
+
+.es-sos-badge.is-focus {
+  background: var(--accent-soft);
+  border-color: rgba(159, 133, 247, 0.45);
+  color: var(--accent-hover);
+}
+
+.es-sos-badge.is-error {
+  background: var(--sub-hsg-bg);
+  border-color: rgba(242, 139, 130, 0.45);
+  color: var(--sub-hsg);
+}
+
+.es-sos-badge.is-sched {
+  background: var(--sub-toan-bg);
+  border-color: rgba(138, 180, 248, 0.45);
+  color: var(--sub-toan);
+}
+
+.es-detail-grade-btn {
+  border-color: rgba(129, 201, 149, 0.4) !important;
+  color: var(--sub-hoa) !important;
+}
+
+.es-detail-grade-btn:hover {
+  background: var(--sub-hoa-bg) !important;
+  border-color: var(--sub-hoa) !important;
+}
+
+.es-open-sos-btn {
+  border-color: rgba(159, 133, 247, 0.4) !important;
+  color: var(--accent-hover) !important;
+}
+
+.es-open-sos-btn:hover {
+  background: var(--accent-soft) !important;
+  border-color: var(--accent) !important;
+}
+
+.es-scoring-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.es-scoring-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.es-scoring-rows-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 44vh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.es-scoring-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1.4fr) 110px 32px;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg-root);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+
+.es-dg-q-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 1.2fr) auto minmax(140px, 1.5fr) 32px;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg-root);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+
+.es-dg-score-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.es-dg-score-pair input[type="number"] {
+  width: 68px;
+  padding: 5px 6px;
+  text-align: center;
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 700;
+}
+
+.es-dg-score-inp {
+  color: var(--sub-toan) !important;
+}
+
+.es-dg-top-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 10px;
+  background: var(--bg-root);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+}
+
+.es-dg-total-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  border: 1px solid rgba(159, 133, 247, 0.35);
+  min-width: 140px;
+}
+
+.es-dg-total-lbl {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.es-dg-total-val {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--accent-hover);
+}
+
+.es-dg-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  flex: 1;
+  min-width: 220px;
+}
+
+.es-dg-inline-field {
+  flex: 1.5;
+  min-width: 170px;
+}
+
+.es-dg-dur-field {
+  width: 105px;
+}
+
+.es-dg-status-field {
+  min-width: 130px;
+  flex: 1;
+}
+
+.es-dg-questions-wrap.is-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+@media (max-width: 960px) {
+  .es-scoring-row {
+    grid-template-columns: 1fr 92px 30px;
+    gap: 6px;
+    padding: 7px 8px;
+  }
+
+  .es-dg-q-row {
+    grid-template-columns: 1fr 30px;
+    gap: 6px;
+    padding: 8px;
+  }
+
+  .es-dg-q-row .es-dg-q-label {
+    grid-column: 1 / 2;
+  }
+
+  .es-dg-q-row .es-dg-q-del {
+    grid-column: 2 / 3;
+    grid-row: 1 / 2;
+  }
+
+  .es-dg-q-row .es-dg-score-pair {
+    grid-column: 1 / -1;
+  }
+
+  .es-dg-q-row .es-dg-q-note {
+    grid-column: 1 / -1;
+  }
+
+  .es-dg-dur-field {
+    width: auto;
+    flex: 1 1 100px;
+  }
+
+  .es-exam-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .es-exam-actions > button {
+    flex: 1 1 auto;
+  }
+}
 

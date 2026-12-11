@@ -985,6 +985,10 @@ function initApp() {
   updateBackupStatusUI();
   checkAndShowRestoreBanner();
 
+  if (typeof window.handleExamSetsDeepLink === 'function') {
+    window.handleExamSetsDeepLink();
+  }
+
   const scroller = document.getElementById('workspace-scroll');
   const backToTopBtn = document.getElementById('back-to-top-btn');
   if (scroller && backToTopBtn) {

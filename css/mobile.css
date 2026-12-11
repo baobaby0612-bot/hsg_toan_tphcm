@@ -235,4 +235,15 @@
   .roadmap-grid {
     grid-template-columns: 1fr !important;
   }
+
+  .es-viewer-practice-left,
+  .es-viewer-practice-right {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .es-viewer-practice-right > button {
+    flex: 1 1 auto;
+  }
 }
+

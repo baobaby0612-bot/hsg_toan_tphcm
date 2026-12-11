@@ -748,12 +748,24 @@ function renameExamSet(setId, newName, newDesc) {
   return set;
 }
 
-function setExamSetScoringTemplate(setId, template, applyToUnstartedExams = true) {
+function getExamEffectiveMaxScore(set, exam) {
+  if (exam && Number(exam.maxScore) > 0) return esRound2(exam.maxScore);
+  if (exam && exam.scoring && Number(exam.scoring.maxScore) > 0) return esRound2(exam.scoring.maxScore);
+  if (set && set.scoringTemplate && Number(set.scoringTemplate.maxScore) > 0) {
+    return esRound2(set.scoringTemplate.maxScore);
+  }
+  return 20;
+}
+
+function setExamSetScoringTemplate(setId, template, applyToUnstartedExams = true, defaultDuration = null) {
   const set = _esRoot.examSets.find((s) => s.id === setId && !s.deleted);
   if (!set) return null;
   const normalizedTpl = normalizeScoringTemplate(template);
   const now = Date.now();
   set.scoringTemplate = normalizedTpl;
+  if (Number.isFinite(Number(defaultDuration)) && Number(defaultDuration) > 0) {
+    set.defaultDuration = Math.max(1, Math.round(Number(defaultDuration)));
+  }
   set.updatedAt = now;
   set.lastOrigin = 'hsg';
 
@@ -763,6 +775,9 @@ function setExamSetScoringTemplate(setId, template, applyToUnstartedExams = true
       const isUnstarted = ex.status === 'todo' && ex.score === null && !ex.pending && !ex.scoring;
       if (isUnstarted) {
         ex.maxScore = normalizedTpl.maxScore;
+        if (Number.isFinite(Number(defaultDuration)) && Number(defaultDuration) > 0) {
+          ex.duration = set.defaultDuration;
+        }
         ex.updatedAt = now;
         ex.lastOrigin = 'hsg';
       }
@@ -934,8 +949,10 @@ function setExamItemScoreAndNote(setId, examId, score, note) {
   if (!exam) return null;
 
   const now = Date.now();
+  const effMax = getExamEffectiveMaxScore(set, exam);
   if (score !== undefined) {
-    exam.score = esSanitizeScore(score, exam.maxScore);
+    exam.maxScore = effMax;
+    exam.score = esSanitizeScore(score, effMax);
     if (exam.score !== null) {
       exam.pending = false;
     }
@@ -966,7 +983,7 @@ function setExamItemDetailedScoring(
     nextScoring = scoring ? normalizeExamScoring(scoring, set.scoringTemplate) : null;
   }
 
-  let nextMax = exam.maxScore || set.scoringTemplate?.maxScore || 20;
+  let nextMax = getExamEffectiveMaxScore(set, exam);
   if (nextScoring && nextScoring.maxScore > 0) {
     nextMax = nextScoring.maxScore;
   } else if (Number(maxScore) > 0) {
@@ -1022,6 +1039,7 @@ function deleteExamItem(setId, examId) {
 function computeExamSetStats(set) {
   const exams = set && !set.deleted && Array.isArray(set.exams) ? set.exams : [];
   const total = exams.length;
+  const tplMax = set?.scoringTemplate?.maxScore > 0 ? esRound2(set.scoringTemplate.maxScore) : 20;
   let done = 0;
   let review = 0;
   let todo = 0;
@@ -1035,7 +1053,7 @@ function computeExamSetStats(set) {
     else if (ex.status === 'review') review++;
     else todo++;
 
-    const exMax = Number(ex.maxScore) > 0 ? Number(ex.maxScore) : (set?.scoringTemplate?.maxScore || 20);
+    const exMax = getExamEffectiveMaxScore(set, ex);
     maxSet.add(esRound2(exMax));
 
     if (!ex.pending && typeof ex.score === 'number' && Number.isFinite(ex.score)) {
@@ -1049,8 +1067,22 @@ function computeExamSetStats(set) {
   const avgScore = gradedCount > 0 ? esRound2(scoreSum / gradedCount) : null;
   const avgPct = gradedCount > 0 ? esRound2(pctSum / gradedCount) : null;
   const commonMaxScore = maxSet.size === 1 ? Array.from(maxSet)[0] : null;
+  const hasMixedScales = maxSet.size > 1;
+  const primaryMaxScore = commonMaxScore || tplMax;
 
-  return { total, done, review, todo, pct, gradedCount, avgScore, avgPct, commonMaxScore };
+  return {
+    total,
+    done,
+    review,
+    todo,
+    pct,
+    gradedCount,
+    avgScore,
+    avgPct,
+    commonMaxScore,
+    hasMixedScales,
+    primaryMaxScore
+  };
 }
 
 function computeAllExamSetsBadgeStats() {
@@ -1401,6 +1433,14 @@ function applyStudyOSBridgeUpdates(bridgeData, opts = {}) {
     }
   }
 
+  if (
+    createdFromStudyOS &&
+    _esRoot.__pendingExamSetDeepLink &&
+    typeof _esRoot.tryResolvePendingExamSetDeepLink === 'function'
+  ) {
+    setTimeout(() => _esRoot.tryResolvePendingExamSetDeepLink(), 30);
+  }
+
   return { changed: contentChanged || statsChanged, contentChanged, createdFromStudyOS };
 }
 
@@ -1518,6 +1558,9 @@ _esRoot.mergeRemoteExamSets = function (remoteList, options = {}) {
   if (_esRoot.activeWorkspaceMode === 'exam-sets' && typeof _esRoot.renderExamSetsWorkspace === 'function') {
     _esRoot.renderExamSetsWorkspace();
   }
+  if (_esRoot.__pendingExamSetDeepLink && typeof _esRoot.tryResolvePendingExamSetDeepLink === 'function') {
+    setTimeout(() => _esRoot.tryResolvePendingExamSetDeepLink(), 30);
+  }
   return true;
 };
 
@@ -1534,6 +1577,7 @@ _esRoot.createExamSet = createExamSet;
 _esRoot.updatePdfSplitExamSet = updatePdfSplitExamSet;
 _esRoot.updateExamSetPdfMeta = updateExamSetPdfMeta;
 _esRoot.renameExamSet = renameExamSet;
+_esRoot.getExamEffectiveMaxScore = getExamEffectiveMaxScore;
 _esRoot.setExamSetScoringTemplate = setExamSetScoringTemplate;
 _esRoot.deleteExamSet = deleteExamSet;
 _esRoot.addExamItemToSet = addExamItemToSet;
@@ -1571,6 +1615,7 @@ if (typeof module !== 'undefined' && module.exports) {
     updatePdfSplitExamSet,
     updateExamSetPdfMeta,
     renameExamSet,
+    getExamEffectiveMaxScore,
     setExamSetScoringTemplate,
     deleteExamSet,
     addExamItemToSet,
